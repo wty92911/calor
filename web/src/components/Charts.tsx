@@ -20,8 +20,8 @@ export function WeightTrendChart({
 
   if (series.length === 0) {
     return (
-      <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-[var(--cal-border)] bg-[var(--cal-surface-muted)]/40 px-4 text-xs text-[var(--cal-ink-secondary)]">
-        记录至少 1 次体重后自动生成实测散点与 7 日平滑趋势线
+      <div className="flex h-48 items-center justify-center px-4 text-xs text-[var(--cal-ink-secondary)]">
+        暂无体重记录
       </div>
     );
   }
@@ -101,7 +101,7 @@ export function WeightTrendChart({
   return (
     <div className="space-y-2.5">
       {/* Precision Instrument Readout Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)]/60 px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
         <div className="flex flex-wrap items-center gap-3 tabular-nums">
           <span className="font-medium text-[var(--cal-ink)]">
             {activePoint.date}
@@ -124,14 +124,14 @@ export function WeightTrendChart({
           </span>
         </div>
 
-        <div className="flex items-center gap-3 text-[11px] text-[var(--cal-ink-secondary)]">
+        <div className="flex items-center gap-3 text-xs text-[var(--cal-ink-secondary)]">
           <span className="inline-flex items-center gap-1">
             <span className="inline-block h-2 w-2 rounded-full bg-[var(--cal-ink-muted)]" />
             实测点
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="inline-block h-0.5 w-3.5 bg-[var(--cal-ink)]" />
-            EWMA 平滑
+            7 日平滑
           </span>
           {typeof targetWeightKg === "number" && (
             <span className="inline-flex items-center gap-1 tabular-nums">
@@ -306,8 +306,8 @@ export function CalorieBalanceChart({ series }: CalorieBalanceChartProps) {
 
   if (series.length === 0) {
     return (
-      <div className="flex h-44 items-center justify-center rounded-lg border border-dashed border-[var(--cal-border)] bg-[var(--cal-surface-muted)]/40 px-4 text-xs text-[var(--cal-ink-secondary)]">
-        暂无区间热量记录
+      <div className="flex h-44 items-center justify-center px-4 text-xs text-[var(--cal-ink-secondary)]">
+        暂无热量记录
       </div>
     );
   }
@@ -365,7 +365,7 @@ export function CalorieBalanceChart({ series }: CalorieBalanceChartProps) {
   return (
     <div className="space-y-2.5">
       {/* Selected Day Readout */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)]/60 px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
         <div className="flex flex-wrap items-center gap-3 tabular-nums">
           <span className="font-medium text-[var(--cal-ink)]">
             {activePoint.date}
@@ -393,7 +393,7 @@ export function CalorieBalanceChart({ series }: CalorieBalanceChartProps) {
           </span>
         </div>
 
-        <div className="flex items-center gap-3 text-[11px] text-[var(--cal-ink-secondary)]">
+        <div className="flex items-center gap-3 text-xs text-[var(--cal-ink-secondary)]">
           <span className="inline-flex items-center gap-1">
             <span className="inline-block h-2 w-2 rounded-xs bg-[var(--cal-ok)]" />
             达标

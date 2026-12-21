@@ -8,18 +8,10 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
-  Star,
+  X,
   Trash2,
 } from "lucide-react";
-import {
-  type ChangeEvent,
-  type FormEvent,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ChangeEvent, type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   analyzePhoto,
   analyzeText,
@@ -48,21 +40,19 @@ import type {
 } from "../api/types";
 import {
   computeNutritionFromPer100g,
-  formatDateWithWeekday,
-  formatFileSize,
   formatGrams,
   formatKcal,
   MEAL_TYPE_LABELS,
   MEAL_TYPE_ORDER,
   round1,
-  scaleNutrition,
   sumNutrition,
 } from "../utils/format";
-import type { FoodLogMode } from "./TodayPage";
+import { groupTemplates, PersonalFoodRow, TemplateRow } from "../components/FoodRows";
+
+type FoodLogMode = "ai" | "templates" | "library";
 
 interface FoodLogPageProps {
   selectedDate: string;
-  initialMode: FoodLogMode;
   initialMealType: MealType;
   onMealLogged: () => void;
   onToast: (message: string, tone?: "default" | "error") => void;
@@ -70,7 +60,6 @@ interface FoodLogPageProps {
 
 interface EditableDish extends AnalyzedDish {
   uid: string;
-  baseGrams: number;
   savedToPersonal?: boolean;
 }
 
@@ -88,8 +77,32 @@ interface SelectedLibraryItem {
   fatPer100g: number;
 }
 
-const MULTIPLIER_OPTIONS = [0.5, 0.75, 1, 1.5] as const;
-const PERSONAL_FOOD_MULTIPLIERS = [0.5, 0.75, 1] as const;
+const modes = [
+  ["ai", "拍照或文字"],
+  ["templates", "常吃与套餐"],
+  ["library", "食物库"],
+] as const;
+
+function DishFields({ fields }: { fields: [string, string, (value: string) => void][] }) {
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {fields.map(([label, value, setValue], index) => (
+        <label key={label} className="text-xs text-[var(--cal-ink-secondary)]">
+          {label}
+          <input
+            type={index === 0 ? "text" : "number"}
+            inputMode={index === 0 ? "text" : "decimal"}
+            min={0}
+            step="any"
+            className="mt-1 block w-full rounded-lg bg-[var(--cal-surface-muted)] px-3 py-2 text-[var(--cal-ink)]"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        </label>
+      ))}
+    </div>
+  );
+}
 
 let dishSeq = 1;
 function nextDishUid(): string {
@@ -103,7 +116,6 @@ function normalizeEditableDishes(dishes: AnalyzedDish[]): EditableDish[] {
     return {
       ...d,
       uid: nextDishUid(),
-      baseGrams: grams > 0 ? grams : 100,
       estimated_grams: grams,
       nutrition: computeNutritionFromPer100g(
         grams,
@@ -118,23 +130,14 @@ function normalizeEditableDishes(dishes: AnalyzedDish[]): EditableDish[] {
 
 export function FoodLogPage({
   selectedDate,
-  initialMode,
   initialMealType,
   onMealLogged,
   onToast,
 }: FoodLogPageProps) {
-  const [mode, setMode] = useState<FoodLogMode>(initialMode);
+  const [mode, setMode] = useState<FoodLogMode>("ai");
   const [mealType, setMealType] = useState<MealType>(initialMealType);
 
-  useEffect(() => {
-    setMode(initialMode);
-  }, [initialMode]);
-
-  useEffect(() => {
-    setMealType(initialMealType);
-  }, [initialMealType]);
-
-  // AI availability & fallback banner state
+  // AI availability
   const [aiConfigured, setAiConfigured] = useState<boolean>(true);
   const [aiFallbackMessage, setAiFallbackMessage] = useState<string | null>(null);
 
@@ -156,21 +159,14 @@ export function FoodLogPage({
 
   const [compressedFile, setCompressedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [compressionStats, setCompressionStats] = useState<{
-    originalBytes: number;
-    compressedBytes: number;
-  } | null>(null);
   const [compressing, setCompressing] = useState(false);
 
-  const [photoHint, setPhotoHint] = useState("");
   const [textDescription, setTextDescription] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
 
-  const [uploadedPhotoPath, setUploadedPhotoPath] = useState<string | undefined>(
-    undefined,
-  );
+  const [uploadedPhotoPath, setUploadedPhotoPath] = useState<string | undefined>(undefined);
+  const [analyzedPrompt, setAnalyzedPrompt] = useState("");
   const [overallNote, setOverallNote] = useState("");
-  const [modelUsed, setModelUsed] = useState("");
   const [dishes, setDishes] = useState<EditableDish[]>([]);
   const [refinementNote, setRefinementNote] = useState("");
   const [refining, setRefining] = useState(false);
@@ -183,12 +179,14 @@ export function FoodLogPage({
   const [savingTemplateFromAi, setSavingTemplateFromAi] = useState(false);
 
   useEffect(() => {
-    return () => {
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-      }
-    };
-  }, [previewUrl]);
+    if (!compressedFile) {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(compressedFile);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [compressedFile]);
 
   async function handleFilePicked(e: ChangeEvent<HTMLInputElement>) {
     const rawFile = e.target.files?.[0];
@@ -199,65 +197,44 @@ export function FoodLogPage({
     setCompressing(true);
     try {
       const jpegFile = await compressImageToJpeg(rawFile, 1024, 0.8);
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-      }
       setCompressedFile(jpegFile);
-      setPreviewUrl(URL.createObjectURL(jpegFile));
-      setCompressionStats({
-        originalBytes: rawFile.size,
-        compressedBytes: jpegFile.size,
-      });
-      setUploadedPhotoPath(undefined);
-    } catch (err) {
-      onToast(formatApiError(err, "图片压缩失败"), "error");
+      resetResult();
+    } catch {
+      onToast("无法打开这张照片", "error");
     } finally {
       setCompressing(false);
     }
   }
 
-  async function handleAnalyzePhoto() {
-    if (!compressedFile) {
-      onToast("请先拍照或选择一张餐食照片", "error");
-      return;
-    }
-    setAnalyzing(true);
+  function resetResult() {
+    setUploadedPhotoPath(undefined);
+    setDishes([]);
+    setOverallNote("");
+    setRefinementNote("");
     setAiFallbackMessage(null);
-    try {
-      const res = await analyzePhoto(compressedFile, photoHint);
-      setUploadedPhotoPath(res.photo_path);
-      setDishes(normalizeEditableDishes(res.analysis.dishes));
-      setOverallNote(res.analysis.overall_note);
-      setModelUsed(res.analysis.model_used);
-    } catch (err) {
-      if (isAiFallbackError(err)) {
-        setAiFallbackMessage(err.message);
-      } else {
-        onToast(formatApiError(err, "AI 识图失败"), "error");
-      }
-    } finally {
-      setAnalyzing(false);
-    }
   }
 
-  async function handleAnalyzeText(e: FormEvent) {
+  async function handleAnalyze(e: FormEvent) {
     e.preventDefault();
-    if (!textDescription.trim()) {
-      onToast("请输入一句饮食描述", "error");
-      return;
-    }
+    const text = textDescription.trim();
+    if ((!compressedFile && !text) || compressing || analyzing || refining) return;
     setAnalyzing(true);
     setAiFallbackMessage(null);
     try {
-      const res = await analyzeText(textDescription);
-      setDishes(normalizeEditableDishes(res.analysis.dishes));
-      setOverallNote(res.analysis.overall_note);
-      setModelUsed(res.analysis.model_used);
+      const result = compressedFile
+        ? await analyzePhoto(compressedFile, text)
+        : { ...(await analyzeText(text)), photo_path: undefined };
+      setAnalyzedPrompt(text);
+      setUploadedPhotoPath(result.photo_path);
+      setDishes(normalizeEditableDishes(result.analysis.dishes));
+      setOverallNote(result.analysis.overall_note);
+      setRefinementNote("");
+      if (!result.analysis.dishes.length) onToast("未识别出食物，请补充描述");
     } catch (err) {
       if (isAiFallbackError(err)) {
-        setAiFallbackMessage(err.message);
+        setAiFallbackMessage("暂时无法分析，可用常吃或食物库记录");
       } else {
-        onToast(formatApiError(err, "AI 文字解析失败"), "error");
+        onToast(formatApiError(err, "分析失败"), "error");
       }
     } finally {
       setAnalyzing(false);
@@ -269,10 +246,11 @@ export function FoodLogPage({
     if (!refinementNote.trim() || dishes.length === 0) {
       return;
     }
+    setAiFallbackMessage(null);
     setRefining(true);
     try {
       const priorDishes: AnalyzedDish[] = dishes.map(
-        ({ uid: _uid, baseGrams: _base, savedToPersonal: _saved, ...rest }) => rest,
+        ({ uid: _uid, savedToPersonal: _saved, ...rest }) => rest,
       );
       const res = await refineFood({
         photo_path: uploadedPhotoPath,
@@ -281,12 +259,11 @@ export function FoodLogPage({
       });
       setDishes(normalizeEditableDishes(res.analysis.dishes));
       setOverallNote(res.analysis.overall_note);
-      setModelUsed(res.analysis.model_used);
       setRefinementNote("");
-      onToast("已按补充说明重估营养数据");
+      onToast("已更新估算");
     } catch (err) {
       if (isAiFallbackError(err)) {
-        setAiFallbackMessage(err.message);
+        setAiFallbackMessage("暂时无法重估");
       } else {
         onToast(formatApiError(err, "微调重估失败"), "error");
       }
@@ -343,9 +320,7 @@ export function FoodLogPage({
         source: "ai_saved",
       });
       setDishes((prev) =>
-        prev.map((d) =>
-          d.uid === dish.uid ? { ...d, savedToPersonal: true } : d,
-        ),
+        prev.map((d) => (d.uid === dish.uid ? { ...d, savedToPersonal: true } : d)),
       );
       onToast(`已存入常吃菜：${dish.name}`);
       void refreshTemplatesAndPersonal();
@@ -355,9 +330,7 @@ export function FoodLogPage({
   }
 
   async function handleConfirmAiMeal() {
-    const validDishes = dishes.filter(
-      (d) => d.name.trim().length > 0 && d.estimated_grams > 0,
-    );
+    const validDishes = dishes.filter((d) => d.name.trim().length > 0 && d.estimated_grams > 0);
     if (validDishes.length === 0) {
       onToast("请保留至少一道克重 > 0 的菜品", "error");
       return;
@@ -377,8 +350,7 @@ export function FoodLogPage({
         meal_type: mealType,
         note: mealNote.trim() || undefined,
         photo_path: uploadedPhotoPath,
-        ai_prompt:
-          photoHint.trim() || textDescription.trim() || undefined,
+        ai_prompt: analyzedPrompt || undefined,
         items,
       });
       onToast(`已记入${MEAL_TYPE_LABELS[mealType]}`);
@@ -394,12 +366,10 @@ export function FoodLogPage({
     e.preventDefault();
     const cleanName = saveTemplateName.trim();
     if (!cleanName) {
-      onToast("请输入固定套餐名称", "error");
+      onToast("请输入套餐名称", "error");
       return;
     }
-    const validDishes = dishes.filter(
-      (d) => d.name.trim().length > 0 && d.estimated_grams > 0,
-    );
+    const validDishes = dishes.filter((d) => d.name.trim().length > 0 && d.estimated_grams > 0);
     if (validDishes.length === 0) {
       onToast("套餐内至少需要一道菜品", "error");
       return;
@@ -438,18 +408,8 @@ export function FoodLogPage({
   const [personalFoods, setPersonalFoods] = useState<FoodItem[]>([]);
   const [loadingPersonal, setLoadingPersonal] = useState(false);
 
-  const [templateMultipliers, setTemplateMultipliers] = useState<
-    Record<string, number>
-  >({});
-  const [personalGramsMap, setPersonalGramsMap] = useState<
-    Record<string, string>
-  >({});
-  const [confirmDeleteTplId, setConfirmDeleteTplId] = useState<string | null>(
-    null,
-  );
-  const [confirmDeleteFoodId, setConfirmDeleteFoodId] = useState<string | null>(
-    null,
-  );
+  const [loggingQuick, setLoggingQuick] = useState(false);
+  const { matching, general, other } = groupTemplates(templates, mealType);
 
   // New Template builder form
   const [showNewTemplateForm, setShowNewTemplateForm] = useState(false);
@@ -477,10 +437,7 @@ export function FoodLogPage({
   const refreshTemplatesAndPersonal = useCallback(async () => {
     setLoadingPersonal(true);
     try {
-      const [tpls, foodsRes] = await Promise.all([
-        listTemplates(),
-        searchFoods("", "personal"),
-      ]);
+      const [tpls, foodsRes] = await Promise.all([listTemplates(), searchFoods("", "personal")]);
       setTemplates(tpls);
       const sortedPersonal = [...foodsRes.personal].sort((a, b) => {
         if (a.is_favorite !== b.is_favorite) {
@@ -502,20 +459,16 @@ export function FoodLogPage({
     }
   }, [mode, refreshTemplatesAndPersonal]);
 
-  async function handleQuickLogTemplate(tpl: MealTemplate) {
-    const mult = templateMultipliers[tpl.id] ?? 1;
+  async function handleQuickLogTemplate(tpl: MealTemplate, multiplier: number) {
+    setLoggingQuick(true);
     try {
-      await logTemplate(tpl.id, {
-        date: selectedDate,
-        meal_type: mealType,
-        multiplier: mult,
-      });
-      onToast(
-        `已打卡「${tpl.name}」(${mult}x) → ${MEAL_TYPE_LABELS[mealType]}`,
-      );
+      await logTemplate(tpl.id, { date: selectedDate, meal_type: mealType, multiplier });
+      onToast(`已记入${MEAL_TYPE_LABELS[mealType]}`);
       onMealLogged();
     } catch (err) {
-      onToast(formatApiError(err, "套餐打卡失败"), "error");
+      onToast(formatApiError(err, "记录失败"), "error");
+    } finally {
+      setLoggingQuick(false);
     }
   }
 
@@ -588,7 +541,6 @@ export function FoodLogPage({
   async function handleDeleteTemplate(id: string) {
     try {
       await deleteTemplate(id);
-      setConfirmDeleteTplId(null);
       onToast("已删除套餐");
       await refreshTemplatesAndPersonal();
     } catch (err) {
@@ -639,14 +591,8 @@ export function FoodLogPage({
     }
   }
 
-  async function handleQuickLogPersonalFood(food: FoodItem) {
-    const rawGrams = personalGramsMap[food.id];
-    const grams =
-      rawGrams !== undefined ? Number.parseFloat(rawGrams) : food.default_grams;
-    if (!Number.isFinite(grams) || grams <= 0) {
-      onToast("请输入有效克重", "error");
-      return;
-    }
+  async function handleQuickLogPersonalFood(food: FoodItem, grams: number) {
+    setLoggingQuick(true);
     try {
       await createMeal({
         date: selectedDate,
@@ -666,14 +612,15 @@ export function FoodLogPage({
       onToast(`已记入「${food.name}」${round1(grams)}g`);
       onMealLogged();
     } catch (err) {
-      onToast(formatApiError(err, "记录常吃菜失败"), "error");
+      onToast(formatApiError(err, "记录失败"), "error");
+    } finally {
+      setLoggingQuick(false);
     }
   }
 
   async function handleDeletePersonalFood(id: string) {
     try {
       await deleteFood(id);
-      setConfirmDeleteFoodId(null);
       onToast("已删除常吃菜");
       await refreshTemplatesAndPersonal();
     } catch (err) {
@@ -689,11 +636,9 @@ export function FoodLogPage({
   const [libBuiltin, setLibBuiltin] = useState<BuiltinFood[]>([]);
   const [searchingLib, setSearchingLib] = useState(false);
 
-  const [selectedLibItem, setSelectedLibItem] =
-    useState<SelectedLibraryItem | null>(null);
+  const [selectedLibItem, setSelectedLibItem] = useState<SelectedLibraryItem | null>(null);
   const [selectedLibGrams, setSelectedLibGrams] = useState<number>(150);
-  const [alsoSaveBuiltinToPersonal, setAlsoSaveBuiltinToPersonal] =
-    useState(false);
+  const [alsoSaveBuiltinToPersonal, setAlsoSaveBuiltinToPersonal] = useState(false);
   const [loggingLibItem, setLoggingLibItem] = useState(false);
 
   // Manual entry state
@@ -782,10 +727,7 @@ export function FoodLogPage({
       const sourceFoodIds: string[] = [];
       if (selectedLibItem.source === "personal" && selectedLibItem.personalId) {
         sourceFoodIds.push(selectedLibItem.personalId);
-      } else if (
-        selectedLibItem.source === "builtin" &&
-        alsoSaveBuiltinToPersonal
-      ) {
+      } else if (selectedLibItem.source === "builtin" && alsoSaveBuiltinToPersonal) {
         const saved = await createFood({
           name: selectedLibItem.name,
           category: selectedLibItem.category,
@@ -816,9 +758,7 @@ export function FoodLogPage({
         source_food_ids: sourceFoodIds.length > 0 ? sourceFoodIds : undefined,
       });
 
-      onToast(
-        `已记入「${selectedLibItem.name}」${round1(selectedLibGrams)}g → ${MEAL_TYPE_LABELS[mealType]}`,
-      );
+      onToast(`已记入${MEAL_TYPE_LABELS[mealType]}`);
       onMealLogged();
     } catch (err) {
       onToast(formatApiError(err, "记录食物失败"), "error");
@@ -898,240 +838,140 @@ export function FoodLogPage({
     }
   }
 
+  function templateList(items: MealTemplate[]) {
+    return (
+      <ul className="inset-list">
+        {items.map((item) => (
+          <TemplateRow
+            key={item.id}
+            item={item}
+            logging={loggingQuick}
+            onLog={handleQuickLogTemplate}
+            onDelete={handleDeleteTemplate}
+          />
+        ))}
+      </ul>
+    );
+  }
+
+  const busy = analyzing || refining || compressing || submittingMeal;
+
   return (
-    <div className="space-y-4">
-      {/* Header: Date, Meal Type Selector, and 3-Mode Segmented Control */}
-      <section className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="text-base font-semibold tracking-tight text-[var(--cal-ink)]">
-              记录饮食
-            </h1>
-            <p className="text-xs text-[var(--cal-ink-secondary)] tabular-nums">
-              入账日期：{formatDateWithWeekday(selectedDate)}
-            </p>
-          </div>
-
-          {/* Meal Slot Selector */}
-          <div className="flex items-center rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] p-0.5 text-xs">
-            {MEAL_TYPE_ORDER.map((slot) => (
-              <button
-                key={slot}
-                type="button"
-                onClick={() => setMealType(slot)}
-                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                  mealType === slot
-                    ? "bg-[var(--cal-surface)] text-[var(--cal-ink)]"
-                    : "text-[var(--cal-ink-secondary)] hover:text-[var(--cal-ink)]"
-                }`}
-              >
-                {MEAL_TYPE_LABELS[slot]}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* 3-Mode Segmented Switcher */}
-        <div className="mt-3.5 grid grid-cols-3 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] p-0.5 text-xs">
+    <div className="mx-auto max-w-2xl space-y-4">
+      <div className="segments" role="group" aria-label="餐别">
+        {MEAL_TYPE_ORDER.map((slot) => (
           <button
+            key={slot}
             type="button"
-            onClick={() => setMode("ai")}
-            className={`rounded-md py-2 font-medium transition-colors ${
-              mode === "ai"
-                ? "bg-[var(--cal-surface)] text-[var(--cal-ink)]"
-                : "text-[var(--cal-ink-secondary)] hover:text-[var(--cal-ink)]"
-            }`}
+            aria-pressed={mealType === slot}
+            onClick={() => setMealType(slot)}
           >
-            拍照 / AI
+            {MEAL_TYPE_LABELS[slot]}
           </button>
+        ))}
+      </div>
+      <div className="flex items-center gap-5 px-1 text-sm" role="group" aria-label="记录方式">
+        {modes.map(([id, label]) => (
           <button
+            key={id}
             type="button"
-            onClick={() => setMode("templates")}
-            className={`rounded-md py-2 font-medium transition-colors ${
-              mode === "templates"
-                ? "bg-[var(--cal-surface)] text-[var(--cal-ink)]"
-                : "text-[var(--cal-ink-secondary)] hover:text-[var(--cal-ink)]"
-            }`}
+            aria-pressed={mode === id}
+            onClick={() => setMode(id)}
+            className="min-h-11 border-b-2 border-transparent text-[var(--cal-ink-secondary)] aria-pressed:border-current aria-pressed:font-semibold aria-pressed:text-[var(--cal-ink)]"
           >
-            常吃 / 套餐
+            {label}
           </button>
-          <button
-            type="button"
-            onClick={() => setMode("library")}
-            className={`rounded-md py-2 font-medium transition-colors ${
-              mode === "library"
-                ? "bg-[var(--cal-surface)] text-[var(--cal-ink)]"
-                : "text-[var(--cal-ink-secondary)] hover:text-[var(--cal-ink)]"
-            }`}
-          >
-            食物库 / 手动
-          </button>
-        </div>
-      </section>
+        ))}
+      </div>
 
-      {/* =================================================================== */}
-      {/* MODE 1: PHOTO / AI                                                  */}
-      {/* =================================================================== */}
       {mode === "ai" && (
         <div className="space-y-4">
-          {(!aiConfigured || aiFallbackMessage) && (
-            <div className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-4">
-              <p className="text-xs font-medium text-[var(--cal-ink)]">
-                {aiFallbackMessage ??
-                  "当前尚未配置 AI 识图密钥，仍可使用本地常吃套餐或内置中餐食物库极速打卡"}
-              </p>
-              <div className="mt-2.5 flex flex-wrap gap-2">
+          <form
+            onSubmit={handleAnalyze}
+            className="surface p-3 focus-within:ring-1 focus-within:ring-[var(--cal-exercise)]"
+          >
+            <textarea
+              rows={3}
+              value={textDescription}
+              disabled={busy}
+              aria-label="饮食描述"
+              placeholder="拍张照片，或输入吃了什么…"
+              onChange={(e) => setTextDescription(e.target.value)}
+              className="composer-input block w-full resize-none p-2 leading-relaxed placeholder:text-[var(--cal-ink-muted)]"
+            />
+            {previewUrl && (
+              <div className="relative m-2 w-fit">
+                <img src={previewUrl} alt="餐食" className="size-16 rounded-xl object-cover" />
                 <button
                   type="button"
-                  onClick={() => setMode("templates")}
-                  className="rounded-lg bg-[var(--cal-ink)] px-3 py-1.5 text-xs font-medium text-[var(--cal-surface)]"
+                  className="icon-button absolute -top-4 -right-4"
+                  disabled={busy}
+                  aria-label="移除照片"
+                  onClick={() => {
+                    setCompressedFile(null);
+                    resetResult();
+                  }}
                 >
-                  切到「常吃 / 套餐」
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode("library")}
-                  className="rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] px-3 py-1.5 text-xs font-medium text-[var(--cal-ink)]"
-                >
-                  切到「食物库 / 手动」
+                  <X className="size-6 rounded-full bg-[var(--cal-ink)] p-1 text-[var(--cal-surface)]" />
                 </button>
               </div>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {/* Photo Capture & Compression Card */}
-            <section className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold tracking-tight">拍照识图估算</h2>
-                <span className="text-[11px] text-[var(--cal-ink-muted)]">
-                  自动压缩 ≤1024px JPEG
-                </span>
-              </div>
-
-              <input
-                ref={cameraInputRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                onChange={(e) => void handleFilePicked(e)}
-                className="hidden"
-              />
-              <input
-                ref={galleryInputRef}
-                type="file"
-                accept="image/*"
-                onChange={(e) => void handleFilePicked(e)}
-                className="hidden"
-              />
-
-              <div className="mt-3 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => cameraInputRef.current?.click()}
-                  disabled={compressing}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] px-3 py-2.5 text-xs font-medium text-[var(--cal-ink)] hover:opacity-90"
-                >
-                  <Camera className="h-4 w-4" />
-                  <span>直接拍照</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => galleryInputRef.current?.click()}
-                  disabled={compressing}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface)] px-3 py-2.5 text-xs font-medium text-[var(--cal-ink)] hover:bg-[var(--cal-surface-muted)]"
-                >
-                  <ImagePlus className="h-4 w-4 text-[var(--cal-ink-secondary)]" />
-                  <span>相册选图</span>
-                </button>
-              </div>
-
-              {previewUrl && (
-                <div className="mt-3 flex items-center gap-3 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)]/40 p-2.5">
-                  <img
-                    src={previewUrl}
-                    alt="待分析餐食预览"
-                    className="h-16 w-16 shrink-0 rounded-md border border-[var(--cal-border)] object-cover"
-                  />
-                  <div className="min-w-0 flex-1 text-xs">
-                    <p className="truncate font-medium text-[var(--cal-ink)]">
-                      图片已就绪
-                    </p>
-                    {compressionStats && (
-                      <p className="mt-0.5 text-[11px] text-[var(--cal-ink-secondary)] tabular-nums">
-                        {formatFileSize(compressionStats.originalBytes)} →{" "}
-                        {formatFileSize(compressionStats.compressedBytes)}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div className="mt-3">
-                <input
-                  type="text"
-                  value={photoHint}
-                  onChange={(e) => setPhotoHint(e.target.value)}
-                  placeholder="可选提示：食堂小碗菜约 150g、紫米饭吃了一半等"
-                  className="w-full rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)] focus:border-[var(--cal-ink-secondary)] focus:outline-none"
-                />
-              </div>
-
+            )}
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleFilePicked}
+              className="hidden"
+            />
+            <input
+              ref={galleryInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFilePicked}
+              className="hidden"
+            />
+            <div className="flex items-center">
               <button
                 type="button"
-                onClick={() => void handleAnalyzePhoto()}
-                disabled={!compressedFile || analyzing || compressing}
-                className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--cal-ink)] px-4 py-2.5 text-xs font-medium text-[var(--cal-surface)] hover:opacity-90 disabled:opacity-45"
+                className="icon-button"
+                disabled={busy}
+                aria-label="拍照"
+                onClick={() => cameraInputRef.current?.click()}
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>
-                  {analyzing ? "正在识别餐盘菜品…" : "开始拍照 AI 估算"}
-                </span>
+                <Camera size={22} />
               </button>
-            </section>
+              <button
+                type="button"
+                className="icon-button"
+                disabled={busy}
+                aria-label="从相册选择"
+                onClick={() => galleryInputRef.current?.click()}
+              >
+                <ImagePlus size={21} />
+              </button>
+              <button
+                type="submit"
+                className="primary ml-auto"
+                disabled={busy || (!compressedFile && !textDescription.trim())}
+              >
+                {analyzing ? "分析中…" : "分析"}
+              </button>
+            </div>
+          </form>
+          {(!aiConfigured || aiFallbackMessage) && (
+            <p role="status" className="px-2 text-sm text-[var(--cal-ink-secondary)]">
+              {aiFallbackMessage ?? "请先在设置中启用 AI"}
+            </p>
+          )}
 
-            {/* Compact Text AI Parser Card */}
-            <section className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-4">
-              <h2 className="text-sm font-semibold tracking-tight">
-                一句话文字 AI 解析
-              </h2>
-              <p className="mt-0.5 text-xs text-[var(--cal-ink-secondary)]">
-                没拍照时直接输入口语描述，自动拆解各菜品克重与营养素
-              </p>
-
-              <form onSubmit={(e) => void handleAnalyzeText(e)} className="mt-3 space-y-3">
-                <textarea
-                  rows={3}
-                  value={textDescription}
-                  onChange={(e) => setTextDescription(e.target.value)}
-                  placeholder="输入一句描述，如：半碗紫米饭+小碗番茄炒蛋"
-                  className="w-full resize-none rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2 text-xs leading-relaxed text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)] focus:border-[var(--cal-ink-secondary)] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={analyzing || !textDescription.trim()}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] px-4 py-2.5 text-xs font-medium text-[var(--cal-ink)] hover:opacity-90 disabled:opacity-45"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>{analyzing ? "正在解析…" : "文字解析营养"}</span>
-                </button>
-              </form>
-            </section>
-          </div>
-
-          {/* Editable Analyzed Dish Cards */}
           {dishes.length > 0 && (
-            <section className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-4 sm:p-5">
+            <section className="surface p-4 sm:p-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--cal-border)] pb-3">
                 <div>
-                  <h2 className="text-sm font-semibold tracking-tight">
-                    识别结果与克重微调（{dishes.length} 道）
-                  </h2>
+                  <h2 className="text-base font-semibold tracking-tight">分析结果</h2>
                   {overallNote && (
-                    <p className="mt-0.5 text-xs text-[var(--cal-ink-secondary)]">
-                      {overallNote}
-                      {modelUsed ? ` · ${modelUsed}` : ""}
-                    </p>
+                    <p className="mt-0.5 text-xs text-[var(--cal-ink-secondary)]">{overallNote}</p>
                   )}
                 </div>
 
@@ -1139,7 +979,7 @@ export function FoodLogPage({
                   <span className="text-lg font-semibold text-[var(--cal-ink)]">
                     {formatKcal(aiTotalNutrition.kcal)} kcal
                   </span>
-                  <p className="text-[11px] text-[var(--cal-ink-secondary)]">
+                  <p className="text-xs text-[var(--cal-ink-secondary)]">
                     蛋白 {formatGrams(aiTotalNutrition.protein_g)}g · 碳水{" "}
                     {formatGrams(aiTotalNutrition.carbs_g)}g · 脂肪{" "}
                     {formatGrams(aiTotalNutrition.fat_g)}g
@@ -1147,7 +987,7 @@ export function FoodLogPage({
                 </div>
               </div>
 
-              <div className="mt-3.5 space-y-3">
+              <fieldset disabled={busy} className="min-w-0 space-y-3">
                 {dishes.map((dish) => {
                   const sliderMax = Math.max(
                     600,
@@ -1155,102 +995,68 @@ export function FoodLogPage({
                   );
 
                   return (
-                    <div
-                      key={dish.uid}
-                      className="rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)]/40 p-3.5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div key={dish.uid} className="border-b border-[var(--cal-border)] py-3">
+                      <div className="flex items-center justify-between gap-1">
                         <div className="flex min-w-0 flex-1 items-center gap-2">
                           <input
                             type="text"
+                            aria-label="菜名"
                             value={dish.name}
-                            onChange={(e) =>
-                              updateDishName(dish.uid, e.target.value)
-                            }
-                            className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1.5 py-0.5 text-sm font-medium text-[var(--cal-ink)] hover:border-[var(--cal-border)] focus:border-[var(--cal-ink-secondary)] focus:bg-[var(--cal-surface)] focus:outline-none"
+                            onChange={(e) => updateDishName(dish.uid, e.target.value)}
+                            className="min-w-0 flex-1 rounded border border-transparent bg-transparent py-0.5 text-sm font-medium text-[var(--cal-ink)] hover:border-[var(--cal-border)] focus:border-[var(--cal-ink-secondary)] focus:bg-[var(--cal-surface)]"
                           />
-                          {dish.confidence && (() => {
-                            const key = dish.confidence.toLowerCase();
-                            const badge =
-                              key === "high"
-                                ? {
-                                    label: "估算较准",
-                                    tip: "AI 对该菜品与克重的估算把握较高",
-                                    cls: "border-[var(--cal-ok)]/30 text-[var(--cal-ok)]",
-                                  }
-                                : key === "low"
-                                  ? {
-                                      label: "估值偏粗",
-                                      tip: "份量或配料较难看清，建议拖动滑块微调或补一句说明",
-                                      cls: "border-[var(--cal-over)]/35 text-[var(--cal-over)]",
-                                    }
-                                  : {
-                                      label: "估值中等",
-                                      tip: "估算把握中等，建议核对克重与油量",
-                                      cls: "border-[var(--cal-border)] text-[var(--cal-ink-secondary)]",
-                                    };
-                            return (
-                              <span
-                                title={badge.tip}
-                                className={`shrink-0 rounded border bg-[var(--cal-surface)] px-1.5 py-0.5 text-[10px] ${badge.cls}`}
-                              >
-                                {badge.label}
-                              </span>
-                            );
-                          })()}
+                          {dish.confidence && (
+                            <span className="shrink-0 rounded-full bg-[var(--cal-surface-muted)] px-2 py-1 text-xs text-[var(--cal-ink-secondary)]">
+                              {dish.confidence.toLowerCase() === "high"
+                                ? "估算较准"
+                                : dish.confidence.toLowerCase() === "low"
+                                  ? "估值偏粗"
+                                  : "估值中等"}
+                            </span>
+                          )}
                         </div>
-
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex">
                           <button
                             type="button"
+                            className="icon-button"
                             disabled={dish.savedToPersonal}
+                            aria-label={dish.savedToPersonal ? "已存为常吃" : "存为常吃"}
                             onClick={() => void handleSaveDishAsPersonalFood(dish)}
-                            title="存为常吃菜"
-                            className="inline-flex items-center gap-1 rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-1 text-[11px] text-[var(--cal-ink-secondary)] hover:text-[var(--cal-ink)] disabled:opacity-60"
                           >
                             {dish.savedToPersonal ? (
-                              <>
-                                <Check className="h-3 w-3 text-[var(--cal-ok)]" />
-                                <span>已存常吃</span>
-                              </>
+                              <Check size={18} />
                             ) : (
-                              <>
-                                <BookmarkPlus className="h-3 w-3" />
-                                <span>存为常吃菜</span>
-                              </>
+                              <BookmarkPlus size={18} />
                             )}
                           </button>
-
                           <button
                             type="button"
+                            className="icon-button"
+                            aria-label="移除菜品"
                             onClick={() => removeDish(dish.uid)}
-                            className="rounded-md p-1 text-[var(--cal-ink-muted)] hover:bg-[var(--cal-surface)] hover:text-[var(--cal-over)]"
-                            aria-label="移除该菜品"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 size={17} />
                           </button>
                         </div>
                       </div>
 
                       {dish.notes && (
-                        <p className="mt-1 px-1.5 text-[11px] text-[var(--cal-ink-muted)]">
+                        <p className="mt-1 px-1.5 text-xs text-[var(--cal-ink-muted)]">
                           {dish.notes}（{formatKcal(dish.kcal_per_100g)} kcal/100g）
                         </p>
                       )}
 
-                      {/* Grams Slider + Quick Portion Pills + Direct Numeric Input */}
+                      {/* Grams */}
                       <div className="mt-2.5 flex items-center gap-3 px-1.5">
                         <input
                           type="range"
+                          aria-label="克重"
                           min={0}
                           max={sliderMax}
                           step={5}
                           value={Math.min(sliderMax, dish.estimated_grams)}
                           onChange={(e) =>
-                            updateDishGrams(
-                              dish.uid,
-                              Number.parseFloat(e.target.value),
-                            )
+                            updateDishGrams(dish.uid, Number.parseFloat(e.target.value))
                           }
                           className="cal-slider flex-1"
                         />
@@ -1261,84 +1067,49 @@ export function FoodLogPage({
                             min={0}
                             max={3000}
                             step={5}
+                            aria-label="克重 (g)"
                             value={dish.estimated_grams}
                             onChange={(e) =>
-                              updateDishGrams(
-                                dish.uid,
-                                Number.parseFloat(e.target.value),
-                              )
+                              updateDishGrams(dish.uid, Number.parseFloat(e.target.value))
                             }
-                            className="w-20 rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-1 text-right text-xs font-medium tabular-nums text-[var(--cal-ink)] focus:border-[var(--cal-ink-secondary)] focus:outline-none"
+                            className="w-20 rounded-lg bg-[var(--cal-surface-muted)] px-2 py-1 text-right text-xs font-medium tabular-nums text-[var(--cal-ink)]"
                           />
-                          <span className="text-xs text-[var(--cal-ink-muted)]">
-                            g
-                          </span>
+                          <span className="text-xs text-[var(--cal-ink-muted)]">g</span>
                         </div>
                       </div>
 
-                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1.5">
-                        <div className="flex items-center gap-1">
-                          {MULTIPLIER_OPTIONS.map((m) => {
-                            const targetG = round1(dish.baseGrams * m);
-                            const active =
-                              Math.abs(dish.estimated_grams - targetG) < 0.6;
-                            return (
-                              <button
-                                key={m}
-                                type="button"
-                                onClick={() => updateDishGrams(dish.uid, targetG)}
-                                className={`rounded px-2 py-0.5 text-[11px] tabular-nums transition-colors ${
-                                  active
-                                    ? "bg-[var(--cal-ink)] font-medium text-[var(--cal-surface)]"
-                                    : "border border-[var(--cal-border)] bg-[var(--cal-surface)] text-[var(--cal-ink-secondary)] hover:text-[var(--cal-ink)]"
-                                }`}
-                              >
-                                {m}x
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <span className="text-xs font-semibold tabular-nums text-[var(--cal-ink)]">
-                          {formatKcal(dish.nutrition.kcal)} kcal
-                        </span>
-                      </div>
-
-                      <div className="mt-1.5 flex items-center justify-between px-1.5 text-[11px] tabular-nums text-[var(--cal-ink-secondary)]">
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--cal-ink-secondary)]">
                         <span>
                           蛋白 {formatGrams(dish.nutrition.protein_g)}g · 碳水{" "}
                           {formatGrams(dish.nutrition.carbs_g)}g · 脂肪{" "}
                           {formatGrams(dish.nutrition.fat_g)}g
                         </span>
-                        <span className="text-[var(--cal-ink-muted)]">
-                          基准 {formatGrams(dish.baseGrams)}g
-                        </span>
+                        <strong>{formatKcal(dish.nutrition.kcal)} kcal</strong>
                       </div>
                     </div>
                   );
                 })}
-              </div>
+              </fieldset>
 
               {/* One-sentence AI Refinement */}
               <form
                 onSubmit={(e) => void handleRefineDishes(e)}
-                className="mt-4 flex flex-col gap-2 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] p-2.5 sm:flex-row"
+                className="mt-4 flex gap-2 rounded-xl bg-[var(--cal-surface-muted)] p-1.5"
               >
                 <input
                   type="text"
                   value={refinementNote}
                   onChange={(e) => setRefinementNote(e.target.value)}
-                  placeholder="一句话微调重估：如 鸡腿去皮了、汤没喝油、那盘其实是卤牛肉"
-                  className="min-w-0 flex-1 bg-transparent px-2 py-1 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)] focus:outline-none"
+                  placeholder="补充说明，如鸡腿去皮"
+                  className="min-w-0 flex-1 bg-transparent px-2 py-1 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)]"
                 />
                 <button
                   type="submit"
-                  disabled={refining || !refinementNote.trim()}
-                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-3 py-1.5 text-xs font-medium text-[var(--cal-ink)] hover:bg-[var(--cal-surface-muted)] disabled:opacity-45"
+                  disabled={busy || !refinementNote.trim()}
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--cal-surface-muted)] px-3 py-1.5 text-sm font-medium text-[var(--cal-ink)] hover:bg-[var(--cal-surface-muted)] disabled:opacity-45"
                 >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${refining ? "animate-spin" : ""}`}
-                  />
-                  <span>{refining ? "重估中…" : "一句话微调重估"}</span>
+                  <RefreshCw className={`h-3.5 w-3.5 ${refining ? "animate-spin" : ""}`} />
+                  <span>{refining ? "重估中…" : "重估"}</span>
                 </button>
               </form>
 
@@ -1348,7 +1119,7 @@ export function FoodLogPage({
                   value={mealNote}
                   onChange={(e) => setMealNote(e.target.value)}
                   placeholder="本餐备注（可选）"
-                  className="w-full rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)] focus:border-[var(--cal-ink-secondary)] focus:outline-none"
+                  className="w-full rounded-xl bg-[var(--cal-surface-muted)] px-3 py-2 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)]"
                 />
               </div>
 
@@ -1356,26 +1127,26 @@ export function FoodLogPage({
               {showSaveAsTemplate && (
                 <form
                   onSubmit={(e) => void handleSaveAiAsTemplate(e)}
-                  className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] p-2.5"
+                  className="mt-3 flex flex-wrap items-center gap-2"
                 >
                   <input
                     type="text"
                     value={saveTemplateName}
                     onChange={(e) => setSaveTemplateName(e.target.value)}
-                    placeholder="输入套餐名，如：食堂二楼减脂餐"
-                    className="min-w-0 flex-1 rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2.5 py-1.5 text-xs text-[var(--cal-ink)] focus:outline-none"
+                    placeholder="套餐名称"
+                    className="min-w-0 flex-1 rounded-lg bg-[var(--cal-surface-muted)] px-2.5 py-1.5 text-xs text-[var(--cal-ink)]"
                   />
                   <button
                     type="submit"
-                    disabled={savingTemplateFromAi}
-                    className="rounded-md bg-[var(--cal-ink)] px-3 py-1.5 text-xs font-medium text-[var(--cal-surface)]"
+                    disabled={busy || savingTemplateFromAi}
+                    className="rounded-md bg-[var(--cal-ink)] px-3 py-1.5 text-sm font-medium text-[var(--cal-surface)]"
                   >
                     {savingTemplateFromAi ? "保存中…" : "保存套餐"}
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowSaveAsTemplate(false)}
-                    className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2.5 py-1.5 text-xs text-[var(--cal-ink-secondary)]"
+                    className="rounded-lg bg-[var(--cal-surface-muted)] px-2.5 py-1.5 text-xs text-[var(--cal-ink-secondary)]"
                   >
                     取消
                   </button>
@@ -1387,19 +1158,17 @@ export function FoodLogPage({
                 <button
                   type="button"
                   onClick={() => setShowSaveAsTemplate((v) => !v)}
-                  className="rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface)] px-3.5 py-2.5 text-xs font-medium text-[var(--cal-ink)] hover:bg-[var(--cal-surface-muted)]"
+                  className="rounded-full bg-[var(--cal-surface-muted)] px-3.5 py-2.5 text-sm font-medium text-[var(--cal-ink)] hover:bg-[var(--cal-surface-muted)]"
                 >
-                  存为固定套餐
+                  存为套餐
                 </button>
                 <button
                   type="button"
-                  disabled={submittingMeal}
+                  disabled={busy}
                   onClick={() => void handleConfirmAiMeal()}
-                  className="rounded-lg bg-[var(--cal-ink)] px-5 py-2.5 text-xs font-medium text-[var(--cal-surface)] hover:opacity-90 disabled:opacity-50"
+                  className="rounded-full bg-[var(--cal-ink)] px-5 py-2.5 text-sm font-medium text-[var(--cal-surface)] hover:opacity-90 disabled:opacity-50"
                 >
-                  {submittingMeal
-                    ? "入账中…"
-                    : `确认入账（${MEAL_TYPE_LABELS[mealType]} · ${formatKcal(aiTotalNutrition.kcal)} kcal）`}
+                  {submittingMeal ? "记录中…" : `记入${MEAL_TYPE_LABELS[mealType]}`}
                 </button>
               </div>
             </section>
@@ -1412,61 +1181,49 @@ export function FoodLogPage({
       {/* =================================================================== */}
       {mode === "templates" && (
         <div className="space-y-4">
-          {/* Top Section: Meal Templates */}
-          <section className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-sm font-semibold tracking-tight">
-                  固定套餐（固定早餐 / 食堂套餐）
-                </h2>
-                <p className="text-xs text-[var(--cal-ink-secondary)]">
-                  支持 0.5x / 0.75x / 1x / 1.5x 份量倍率一键打卡
-                </p>
-              </div>
-
+          <section key={mealType} className="space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="font-semibold">{matching.length ? "本餐常用" : "套餐"}</h2>
               <button
                 type="button"
+                aria-expanded={showNewTemplateForm}
+                aria-label="新增套餐"
                 onClick={() => setShowNewTemplateForm((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] px-2.5 py-1.5 text-xs font-medium text-[var(--cal-ink)]"
+                className="inline-flex min-h-11 items-center gap-1 text-sm"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{showNewTemplateForm ? "收起" : "新建套餐"}</span>
+                {!showNewTemplateForm && <Plus size={16} />}
+                {showNewTemplateForm ? "收起" : "新增"}
               </button>
             </div>
 
             {showNewTemplateForm && (
-              <form
-                onSubmit={(e) => void handleCreateTemplateSubmit(e)}
-                className="mt-3.5 space-y-3 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)]/50 p-3.5"
-              >
+              <form onSubmit={handleCreateTemplateSubmit} className="surface space-y-3 p-4">
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <input
                     type="text"
                     value={newTplName}
                     onChange={(e) => setNewTplName(e.target.value)}
-                    placeholder="套餐名称（如：公司食堂固定午餐）"
-                    className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-3 py-1.5 text-xs text-[var(--cal-ink)] focus:outline-none"
+                    placeholder="套餐名称"
+                    className="rounded-lg bg-[var(--cal-surface-muted)] px-3 py-2 text-sm text-[var(--cal-ink)]"
                   />
                   <input
                     type="text"
                     value={newTplNote}
                     onChange={(e) => setNewTplNote(e.target.value)}
                     placeholder="备注（可选）"
-                    className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-3 py-1.5 text-xs text-[var(--cal-ink)] focus:outline-none"
+                    className="rounded-lg bg-[var(--cal-surface-muted)] px-3 py-2 text-sm text-[var(--cal-ink)]"
                   />
                 </div>
 
                 {personalFoods.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-[var(--cal-ink-muted)]">
-                      从常吃菜快选：
-                    </span>
+                    <span className="text-xs text-[var(--cal-ink-muted)]">常吃菜</span>
                     {personalFoods.slice(0, 8).map((pf) => (
                       <button
                         key={pf.id}
                         type="button"
                         onClick={() => handlePickFoodIntoTemplate(pf)}
-                        className="rounded border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-0.5 text-[11px] text-[var(--cal-ink-secondary)] hover:text-[var(--cal-ink)]"
+                        className="rounded border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-0.5 text-xs text-[var(--cal-ink-secondary)] hover:text-[var(--cal-ink)]"
                       >
                         + {pf.name}
                       </button>
@@ -1474,65 +1231,26 @@ export function FoodLogPage({
                   </div>
                 )}
 
-                {/* Add Dish Row */}
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
-                  <input
-                    type="text"
-                    value={tplDraftName}
-                    onChange={(e) => setTplDraftName(e.target.value)}
-                    placeholder="菜品名"
-                    className="col-span-2 rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2.5 py-1.5 text-xs"
-                  />
-                  <input
-                    type="number"
-                    value={tplDraftGrams}
-                    onChange={(e) => setTplDraftGrams(e.target.value)}
-                    placeholder="克重 g"
-                    title="默认克重 (g)"
-                    className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-1.5 text-xs tabular-nums"
-                  />
-                  <input
-                    type="number"
-                    value={tplDraftKcal100}
-                    onChange={(e) => setTplDraftKcal100(e.target.value)}
-                    placeholder="kcal/100g"
-                    title="每 100g 热量"
-                    className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-1.5 text-xs tabular-nums"
-                  />
-                  <input
-                    type="number"
-                    value={tplDraftP100}
-                    onChange={(e) => setTplDraftP100(e.target.value)}
-                    placeholder="蛋白/100g"
-                    className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-1.5 text-xs tabular-nums"
-                  />
-                  <input
-                    type="number"
-                    value={tplDraftC100}
-                    onChange={(e) => setTplDraftC100(e.target.value)}
-                    placeholder="碳水/100g"
-                    className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-1.5 text-xs tabular-nums"
-                  />
-                  <div className="flex gap-1">
-                    <input
-                      type="number"
-                      value={tplDraftF100}
-                      onChange={(e) => setTplDraftF100(e.target.value)}
-                      placeholder="脂肪"
-                      className="w-full rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-1.5 text-xs tabular-nums"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAddDraftItemToTemplate}
-                      className="shrink-0 rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--cal-ink)]"
-                    >
-                      加菜
-                    </button>
-                  </div>
-                </div>
+                <DishFields
+                  fields={[
+                    ["菜名", tplDraftName, setTplDraftName],
+                    ["份量 (g)", tplDraftGrams, setTplDraftGrams],
+                    ["热量 (kcal/100g)", tplDraftKcal100, setTplDraftKcal100],
+                    ["蛋白质 (g/100g)", tplDraftP100, setTplDraftP100],
+                    ["碳水 (g/100g)", tplDraftC100, setTplDraftC100],
+                    ["脂肪 (g/100g)", tplDraftF100, setTplDraftF100],
+                  ]}
+                />
+                <button
+                  type="button"
+                  className="min-h-10 text-sm font-medium"
+                  onClick={handleAddDraftItemToTemplate}
+                >
+                  ＋ 添加菜品
+                </button>
 
                 {newTplItems.length > 0 && (
-                  <ul className="divide-y divide-[var(--cal-border)] rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-3 py-1.5 text-xs">
+                  <ul className="divide-y divide-[var(--cal-border)] rounded-lg bg-[var(--cal-surface-muted)] px-3 py-1.5 text-xs">
                     {newTplItems.map((it, idx) => {
                       const n = computeNutritionFromPer100g(
                         it.grams,
@@ -1552,9 +1270,7 @@ export function FoodLogPage({
                           <button
                             type="button"
                             onClick={() =>
-                              setNewTplItems((prev) =>
-                                prev.filter((_, i) => i !== idx),
-                              )
+                              setNewTplItems((prev) => prev.filter((_, i) => i !== idx))
                             }
                             className="text-[var(--cal-ink-muted)] hover:text-[var(--cal-over)]"
                           >
@@ -1570,350 +1286,86 @@ export function FoodLogPage({
                   <button
                     type="button"
                     onClick={() => setShowNewTemplateForm(false)}
-                    className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-3 py-1.5 text-xs text-[var(--cal-ink-secondary)]"
+                    className="rounded-lg bg-[var(--cal-surface-muted)] px-3 py-1.5 text-xs text-[var(--cal-ink-secondary)]"
                   >
                     取消
                   </button>
                   <button
                     type="submit"
                     disabled={creatingTemplate}
-                    className="rounded-md bg-[var(--cal-ink)] px-3.5 py-1.5 text-xs font-medium text-[var(--cal-surface)]"
+                    className="rounded-md bg-[var(--cal-ink)] px-3.5 py-1.5 text-sm font-medium text-[var(--cal-surface)]"
                   >
-                    {creatingTemplate ? "保存中…" : "保存固定套餐"}
+                    {creatingTemplate ? "保存中…" : "保存套餐"}
                   </button>
                 </div>
               </form>
             )}
 
-            {loadingPersonal && templates.length === 0 ? (
-              <p className="mt-4 text-xs text-[var(--cal-ink-muted)]">加载中…</p>
-            ) : templates.length === 0 ? (
-              <p className="mt-4 text-xs text-[var(--cal-ink-muted)]">
-                暂无固定套餐。可在上方新建，或在 AI 识图结果页点击「存为固定套餐」。
-              </p>
-            ) : (
-              <div className="mt-3.5 grid grid-cols-1 gap-3 md:grid-cols-2">
-                {templates.map((tpl) => {
-                  const mult = templateMultipliers[tpl.id] ?? 1;
-                  const scaled = scaleNutrition(tpl.total_nutrition, mult);
-
-                  return (
-                    <div
-                      key={tpl.id}
-                      className="flex flex-col justify-between rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)]/35 p-3.5"
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <h3 className="text-sm font-medium text-[var(--cal-ink)]">
-                              {tpl.name}
-                            </h3>
-                            <p className="mt-0.5 text-[11px] text-[var(--cal-ink-muted)] tabular-nums">
-                              已用 {tpl.use_count} 次 ·{" "}
-                              {tpl.items.map((i) => `${i.name}(${formatGrams(i.grams)}g)`).join(" + ")}
-                            </p>
-                          </div>
-
-                          {confirmDeleteTplId === tpl.id ? (
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteTemplate(tpl.id)}
-                                className="rounded bg-[var(--cal-over)] px-2 py-0.5 text-[11px] text-white"
-                              >
-                                确认
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteTplId(null)}
-                                className="rounded border border-[var(--cal-border)] bg-[var(--cal-surface)] px-1.5 py-0.5 text-[11px]"
-                              >
-                                取消
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteTplId(tpl.id)}
-                              className="rounded p-1 text-[var(--cal-ink-muted)] hover:text-[var(--cal-over)]"
-                              aria-label="删除套餐"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--cal-border)] pt-2.5">
-                        <div className="flex items-center gap-1">
-                          {MULTIPLIER_OPTIONS.map((m) => (
-                            <button
-                              key={m}
-                              type="button"
-                              onClick={() =>
-                                setTemplateMultipliers((prev) => ({
-                                  ...prev,
-                                  [tpl.id]: m,
-                                }))
-                              }
-                              className={`rounded px-2 py-0.5 text-xs tabular-nums ${
-                                mult === m
-                                  ? "bg-[var(--cal-ink)] font-medium text-[var(--cal-surface)]"
-                                  : "border border-[var(--cal-border)] bg-[var(--cal-surface)] text-[var(--cal-ink-secondary)]"
-                              }`}
-                            >
-                              {m}x
-                            </button>
-                          ))}
-                        </div>
-
-                        <div className="flex items-center gap-2.5">
-                          <span className="text-xs font-semibold tabular-nums text-[var(--cal-ink)]">
-                            {formatKcal(scaled.kcal)} kcal
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => void handleQuickLogTemplate(tpl)}
-                            className="rounded-md bg-[var(--cal-ink)] px-3 py-1.5 text-xs font-medium text-[var(--cal-surface)] hover:opacity-90"
-                          >
-                            一键打卡
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+            {loadingPersonal && !templates.length && <p className="quiet">加载中…</p>}
+            {!loadingPersonal && !templates.length && !showNewTemplateForm && (
+              <p className="quiet">暂无套餐</p>
+            )}
+            {matching.length > 0 && templateList(matching)}
+            {general.length > 0 && (
+              <>
+                {matching.length > 0 && <h3 className="quiet pt-2">通用套餐</h3>}
+                {templateList(general)}
+              </>
+            )}
+            {other.length > 0 && (
+              <details>
+                <summary className="quiet cursor-pointer py-3">其他套餐 · {other.length}</summary>
+                {templateList(other)}
+              </details>
             )}
           </section>
 
-          {/* Bottom Section: Personal Frequent Dishes */}
-          <section className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-sm font-semibold tracking-tight">
-                  个人常吃菜品
-                </h2>
-                <p className="text-xs text-[var(--cal-ink-secondary)]">
-                  按收藏与打卡频次排序，可微调克重一键入账
-                </p>
-              </div>
-
+          <section className="space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="font-semibold">常吃菜</h2>
               <button
                 type="button"
+                aria-expanded={showNewPersonalFood}
+                aria-label="新增常吃菜"
                 onClick={() => setShowNewPersonalFood((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] px-2.5 py-1.5 text-xs font-medium text-[var(--cal-ink)]"
+                className="inline-flex min-h-11 items-center gap-1 text-sm"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{showNewPersonalFood ? "收起" : "新增常吃菜"}</span>
+                {!showNewPersonalFood && <Plus size={16} />}
+                {showNewPersonalFood ? "收起" : "新增"}
               </button>
             </div>
-
             {showNewPersonalFood && (
-              <form
-                onSubmit={(e) => void handleCreatePersonalFoodSubmit(e)}
-                className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)]/50 p-3 sm:grid-cols-7"
-              >
-                <input
-                  type="text"
-                  value={pfName}
-                  onChange={(e) => setPfName(e.target.value)}
-                  placeholder="菜品名称"
-                  className="col-span-2 rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2.5 py-1.5 text-xs"
+              <form onSubmit={handleCreatePersonalFoodSubmit} className="surface space-y-4 p-4">
+                <DishFields
+                  fields={[
+                    ["菜名", pfName, setPfName],
+                    ["份量 (g)", pfGrams, setPfGrams],
+                    ["热量 (kcal/100g)", pfKcal100, setPfKcal100],
+                    ["蛋白质 (g/100g)", pfP100, setPfP100],
+                    ["碳水 (g/100g)", pfC100, setPfC100],
+                    ["脂肪 (g/100g)", pfF100, setPfF100],
+                  ]}
                 />
-                <input
-                  type="number"
-                  value={pfGrams}
-                  onChange={(e) => setPfGrams(e.target.value)}
-                  placeholder="默认克重 g"
-                  className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-1.5 text-xs tabular-nums"
-                />
-                <input
-                  type="number"
-                  value={pfKcal100}
-                  onChange={(e) => setPfKcal100(e.target.value)}
-                  placeholder="kcal/100g"
-                  className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-1.5 text-xs tabular-nums"
-                />
-                <input
-                  type="number"
-                  value={pfP100}
-                  onChange={(e) => setPfP100(e.target.value)}
-                  placeholder="蛋白/100g"
-                  className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-1.5 text-xs tabular-nums"
-                />
-                <input
-                  type="number"
-                  value={pfC100}
-                  onChange={(e) => setPfC100(e.target.value)}
-                  placeholder="碳水/100g"
-                  className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-1.5 text-xs tabular-nums"
-                />
-                <div className="flex gap-1">
-                  <input
-                    type="number"
-                    value={pfF100}
-                    onChange={(e) => setPfF100(e.target.value)}
-                    placeholder="脂肪"
-                    className="w-full rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-1.5 text-xs tabular-nums"
-                  />
-                  <button
-                    type="submit"
-                    disabled={creatingPersonalFood}
-                    className="shrink-0 rounded-md bg-[var(--cal-ink)] px-3 py-1.5 text-xs font-medium text-[var(--cal-surface)]"
-                  >
-                    保存
-                  </button>
-                </div>
+                <button type="submit" disabled={creatingPersonalFood} className="primary w-full">
+                  {creatingPersonalFood ? "保存中…" : "保存"}
+                </button>
               </form>
             )}
-
-            {personalFoods.length === 0 ? (
-              <p className="mt-4 text-xs text-[var(--cal-ink-muted)]">
-                暂无个人常吃菜品。
-              </p>
-            ) : (
-              <ul className="mt-3 divide-y divide-[var(--cal-border)]">
-                {personalFoods.map((food) => {
-                  const gramsStr =
-                    personalGramsMap[food.id] ?? String(food.default_grams);
-                  const gramsNum = Number.parseFloat(gramsStr) || 0;
-                  const preview = computeNutritionFromPer100g(
-                    gramsNum,
-                    food.kcal_per_100g,
-                    food.protein_per_100g,
-                    food.carbs_per_100g,
-                    food.fat_per_100g,
-                  );
-
-                  return (
-                    <li
-                      key={food.id}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleFavorite(food)}
-                          className="rounded p-1 text-[var(--cal-ink-secondary)] hover:bg-[var(--cal-surface-muted)]"
-                          aria-label="切换收藏"
-                        >
-                          <Star
-                            className={`h-3.5 w-3.5 ${
-                              food.is_favorite
-                                ? "fill-[var(--cal-ink)] text-[var(--cal-ink)]"
-                                : "text-[var(--cal-ink-muted)]"
-                            }`}
-                          />
-                        </button>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate text-xs font-medium text-[var(--cal-ink)]">
-                              {food.name}
-                            </span>
-                            <span className="text-[11px] text-[var(--cal-ink-muted)] tabular-nums">
-                              {formatKcal(food.kcal_per_100g)} kcal/100g
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-[var(--cal-ink-muted)] tabular-nums">
-                            已记 {food.use_count} 次 · 蛋白{" "}
-                            {formatGrams(preview.protein_g)}g · 碳水{" "}
-                            {formatGrams(preview.carbs_g)}g · 脂肪{" "}
-                            {formatGrams(preview.fat_g)}g
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                        <div className="flex items-center gap-1">
-                          {PERSONAL_FOOD_MULTIPLIERS.map((m) => {
-                            const targetG = round1(food.default_grams * m);
-                            const active = Math.abs(gramsNum - targetG) < 0.6;
-                            return (
-                              <button
-                                key={m}
-                                type="button"
-                                onClick={() =>
-                                  setPersonalGramsMap((prev) => ({
-                                    ...prev,
-                                    [food.id]: String(targetG),
-                                  }))
-                                }
-                                className={`rounded px-1.5 py-0.5 text-[11px] tabular-nums ${
-                                  active
-                                    ? "bg-[var(--cal-ink)] font-medium text-[var(--cal-surface)]"
-                                    : "border border-[var(--cal-border)] bg-[var(--cal-surface)] text-[var(--cal-ink-secondary)] hover:text-[var(--cal-ink)]"
-                                }`}
-                              >
-                                {m}x
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        <input
-                          type="number"
-                          min={1}
-                          max={3000}
-                          step={5}
-                          value={gramsStr}
-                          onChange={(e) =>
-                            setPersonalGramsMap((prev) => ({
-                              ...prev,
-                              [food.id]: e.target.value,
-                            }))
-                          }
-                          className="w-16 rounded-md border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-2 py-1 text-right text-xs tabular-nums"
-                        />
-                        <span className="text-xs text-[var(--cal-ink-muted)]">
-                          g
-                        </span>
-                        <span className="w-16 text-right text-xs font-semibold tabular-nums text-[var(--cal-ink)]">
-                          {formatKcal(preview.kcal)} kcal
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void handleQuickLogPersonalFood(food)}
-                          className="rounded-md bg-[var(--cal-ink)] px-2.5 py-1 text-xs font-medium text-[var(--cal-surface)]"
-                        >
-                          记入
-                        </button>
-
-                        {confirmDeleteFoodId === food.id ? (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleDeletePersonalFood(food.id)
-                              }
-                              className="rounded bg-[var(--cal-over)] px-1.5 py-0.5 text-[11px] text-white"
-                            >
-                              确认
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteFoodId(null)}
-                              className="rounded border border-[var(--cal-border)] px-1.5 py-0.5 text-[11px]"
-                            >
-                              取消
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteFoodId(food.id)}
-                            className="rounded p-1 text-[var(--cal-ink-muted)] hover:text-[var(--cal-over)]"
-                            aria-label="删除常吃菜"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+            {!personalFoods.length && !loadingPersonal && !showNewPersonalFood && (
+              <p className="quiet">暂无常吃菜</p>
             )}
+            <ul className="inset-list" key={mealType}>
+              {personalFoods.map((item) => (
+                <PersonalFoodRow
+                  key={item.id}
+                  item={item}
+                  logging={loggingQuick}
+                  onLog={handleQuickLogPersonalFood}
+                  onDelete={handleDeletePersonalFood}
+                  onFavorite={handleToggleFavorite}
+                />
+              ))}
+            </ul>
           </section>
         </div>
       )}
@@ -1923,21 +1375,21 @@ export function FoodLogPage({
       {/* =================================================================== */}
       {mode === "library" && (
         <div className="space-y-4">
-          <section className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-4">
+          <section className="surface p-4">
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--cal-ink-muted)]" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜索中餐常见食物或个人库（如：米饭、鸡胸肉、拿铁、番茄炒蛋）"
-                className="w-full rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] py-2.5 pr-3 pl-9 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)] focus:border-[var(--cal-ink-secondary)] focus:outline-none"
+                placeholder="搜索食物"
+                className="w-full rounded-xl bg-[var(--cal-surface-muted)] py-2.5 pr-3 pl-9 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)]"
               />
             </div>
 
             {/* Active Selected Food Precision Logger */}
             {selectedLibItem && (
-              <div className="mt-3.5 rounded-lg border border-[var(--cal-ink-secondary)]/40 bg-[var(--cal-surface-muted)]/60 p-3.5">
+              <div className="mt-3.5 border-b border-[var(--cal-border)] pb-3">
                 {(() => {
                   const computed = computeNutritionFromPer100g(
                     selectedLibGrams,
@@ -1955,8 +1407,7 @@ export function FoodLogPage({
                             {selectedLibItem.name}
                           </span>
                           <span className="ml-2 text-xs text-[var(--cal-ink-secondary)] tabular-nums">
-                            默认 1{selectedLibItem.unitLabel} ≈{" "}
-                            {selectedLibItem.defaultGrams}g（
+                            默认 1{selectedLibItem.unitLabel} ≈ {selectedLibItem.defaultGrams}g（
                             {formatKcal(selectedLibItem.kcalPer100g)} kcal/100g）
                           </span>
                         </div>
@@ -1968,14 +1419,13 @@ export function FoodLogPage({
                       <div className="mt-2.5 flex items-center gap-3">
                         <input
                           type="range"
+                          aria-label="克重"
                           min={5}
                           max={Math.max(600, selectedLibItem.defaultGrams * 3)}
                           step={5}
                           value={selectedLibGrams}
                           onChange={(e) =>
-                            setSelectedLibGrams(
-                              Number.parseFloat(e.target.value) || 0,
-                            )
+                            setSelectedLibGrams(Number.parseFloat(e.target.value) || 0)
                           }
                           className="cal-slider flex-1"
                         />
@@ -1984,20 +1434,17 @@ export function FoodLogPage({
                           min={1}
                           max={3000}
                           step={5}
+                          aria-label="克重 (g)"
                           value={selectedLibGrams}
                           onChange={(e) =>
-                            setSelectedLibGrams(
-                              Number.parseFloat(e.target.value) || 0,
-                            )
+                            setSelectedLibGrams(Number.parseFloat(e.target.value) || 0)
                           }
-                          className="w-20 rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2 py-1 text-right text-xs font-medium tabular-nums"
+                          className="w-20 rounded-lg bg-[var(--cal-surface-muted)] px-2 py-1 text-right text-xs font-medium tabular-nums"
                         />
-                        <span className="text-xs text-[var(--cal-ink-muted)]">
-                          g
-                        </span>
+                        <span className="text-xs text-[var(--cal-ink-muted)]">g</span>
                       </div>
 
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
                         {[50, 100, selectedLibItem.defaultGrams, 200, 300]
                           .filter((v, idx, arr) => arr.indexOf(v) === idx)
                           .map((presetG) => (
@@ -2020,20 +1467,17 @@ export function FoodLogPage({
                         <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--cal-ink-secondary)] tabular-nums">
                           <span>
                             蛋白 {formatGrams(computed.protein_g)}g · 碳水{" "}
-                            {formatGrams(computed.carbs_g)}g · 脂肪{" "}
-                            {formatGrams(computed.fat_g)}g
+                            {formatGrams(computed.carbs_g)}g · 脂肪 {formatGrams(computed.fat_g)}g
                           </span>
                           {selectedLibItem.source === "builtin" && (
                             <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[var(--cal-ink)]">
                               <input
                                 type="checkbox"
                                 checked={alsoSaveBuiltinToPersonal}
-                                onChange={(e) =>
-                                  setAlsoSaveBuiltinToPersonal(e.target.checked)
-                                }
+                                onChange={(e) => setAlsoSaveBuiltinToPersonal(e.target.checked)}
                                 className="accent-[var(--cal-ink)]"
                               />
-                              <span>同时保存到我的常吃菜</span>
+                              <span>存为常吃</span>
                             </label>
                           )}
                         </div>
@@ -2042,7 +1486,7 @@ export function FoodLogPage({
                           <button
                             type="button"
                             onClick={() => setSelectedLibItem(null)}
-                            className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2.5 py-1.5 text-xs text-[var(--cal-ink-secondary)]"
+                            className="rounded-lg bg-[var(--cal-surface-muted)] px-2.5 py-1.5 text-xs text-[var(--cal-ink-secondary)]"
                           >
                             取消
                           </button>
@@ -2050,11 +1494,9 @@ export function FoodLogPage({
                             type="button"
                             disabled={loggingLibItem}
                             onClick={() => void handleConfirmLibraryLog()}
-                            className="rounded-md bg-[var(--cal-ink)] px-3.5 py-1.5 text-xs font-medium text-[var(--cal-surface)]"
+                            className="rounded-md bg-[var(--cal-ink)] px-3.5 py-1.5 text-sm font-medium text-[var(--cal-surface)]"
                           >
-                            {loggingLibItem
-                              ? "记入中…"
-                              : `记入${MEAL_TYPE_LABELS[mealType]}`}
+                            {loggingLibItem ? "记入中…" : `记入${MEAL_TYPE_LABELS[mealType]}`}
                           </button>
                         </div>
                       </div>
@@ -2065,15 +1507,11 @@ export function FoodLogPage({
             )}
 
             {/* Search Result List */}
-            <div className="mt-3 max-h-96 overflow-y-auto">
+            <div className="mt-3 max-h-[40dvh] overflow-y-auto">
               {searchingLib && libPersonal.length === 0 && libBuiltin.length === 0 ? (
-                <p className="py-6 text-center text-xs text-[var(--cal-ink-muted)]">
-                  搜索中…
-                </p>
+                <p className="py-6 text-center text-xs text-[var(--cal-ink-muted)]">搜索中…</p>
               ) : libPersonal.length === 0 && libBuiltin.length === 0 ? (
-                <p className="py-6 text-center text-xs text-[var(--cal-ink-muted)]">
-                  未找到匹配食物，可使用下方「手动输入」直接记录
-                </p>
+                <p className="py-6 text-center text-xs text-[var(--cal-ink-muted)]">未找到食物</p>
               ) : (
                 <ul className="divide-y divide-[var(--cal-border)]">
                   {libPersonal.map((item) => (
@@ -2085,19 +1523,18 @@ export function FoodLogPage({
                       >
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-medium text-[var(--cal-ink)]">
+                            <span className="text-sm font-medium text-[var(--cal-ink)]">
                               {item.name}
                             </span>
-                            <span className="rounded border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] px-1.5 py-0.5 text-[10px] text-[var(--cal-ink-secondary)]">
+                            <span className="rounded-full bg-[var(--cal-surface-muted)] px-1.5 py-0.5 text-xs text-[var(--cal-ink-secondary)]">
                               我的常吃
                             </span>
                           </div>
-                          <p className="mt-0.5 text-[11px] text-[var(--cal-ink-muted)] tabular-nums">
-                            默认 {item.default_grams}g · P{item.protein_per_100g} C
-                            {item.carbs_per_100g} F{item.fat_per_100g} /100g
+                          <p className="mt-0.5 text-xs text-[var(--cal-ink-muted)] tabular-nums">
+                            {item.default_grams}g
                           </p>
                         </div>
-                        <span className="text-xs font-medium tabular-nums text-[var(--cal-ink)]">
+                        <span className="shrink-0 text-xs font-medium tabular-nums text-[var(--cal-ink)]">
                           {formatKcal(item.kcal_per_100g)} kcal/100g
                         </span>
                       </button>
@@ -2113,20 +1550,18 @@ export function FoodLogPage({
                       >
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-medium text-[var(--cal-ink)]">
+                            <span className="text-sm font-medium text-[var(--cal-ink)]">
                               {item.name}
                             </span>
-                            <span className="rounded bg-[var(--cal-surface-muted)] px-1.5 py-0.5 text-[10px] text-[var(--cal-ink-muted)]">
+                            <span className="rounded bg-[var(--cal-surface-muted)] px-1.5 py-0.5 text-xs text-[var(--cal-ink-muted)]">
                               {item.category}
                             </span>
                           </div>
-                          <p className="mt-0.5 text-[11px] text-[var(--cal-ink-muted)] tabular-nums">
-                            参考 1{item.unit_label} ≈ {item.default_grams}g · P
-                            {item.protein_per_100g} C{item.carbs_per_100g} F
-                            {item.fat_per_100g} /100g
+                          <p className="mt-0.5 text-xs text-[var(--cal-ink-muted)] tabular-nums">
+                            1{item.unit_label} ≈ {item.default_grams}g
                           </p>
                         </div>
-                        <span className="text-xs font-medium tabular-nums text-[var(--cal-ink)]">
+                        <span className="shrink-0 text-xs font-medium tabular-nums text-[var(--cal-ink)]">
                           {formatKcal(item.kcal_per_100g)} kcal/100g
                         </span>
                       </button>
@@ -2138,17 +1573,15 @@ export function FoodLogPage({
           </section>
 
           {/* Expandable Manual Entry Form */}
-          <section className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-4">
+          <section className="surface p-4">
             <button
               type="button"
               onClick={() => setManualExpanded((v) => !v)}
+              aria-expanded={manualExpanded}
               className="flex w-full items-center justify-between text-left"
             >
               <div>
-                <h2 className="text-sm font-semibold tracking-tight">手动输入</h2>
-                <p className="text-xs text-[var(--cal-ink-secondary)]">
-                  直接对照包装营养成分表或自定义菜品热量入账
-                </p>
+                <h2 className="text-base font-semibold tracking-tight">手动输入</h2>
               </div>
               {manualExpanded ? (
                 <ChevronUp className="h-4 w-4 text-[var(--cal-ink-muted)]" />
@@ -2162,119 +1595,130 @@ export function FoodLogPage({
                 onSubmit={(e) => void handleManualSubmit(e)}
                 className="mt-4 space-y-3 border-t border-[var(--cal-border)] pt-3.5"
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-[var(--cal-ink-secondary)]">
-                    热量录入基准
-                  </span>
-                  <div className="flex rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] p-0.5 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setManualBasis("total")}
-                      className={`rounded px-2.5 py-1 ${
-                        manualBasis === "total"
-                          ? "bg-[var(--cal-surface)] font-medium text-[var(--cal-ink)]"
-                          : "text-[var(--cal-ink-secondary)]"
-                      }`}
-                    >
-                      按本份总热量
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setManualBasis("per100g")}
-                      className={`rounded px-2.5 py-1 ${
-                        manualBasis === "per100g"
-                          ? "bg-[var(--cal-surface)] font-medium text-[var(--cal-ink)]"
-                          : "text-[var(--cal-ink-secondary)]"
-                      }`}
-                    >
-                      按每 100g
-                    </button>
-                  </div>
+                <div className="segments" role="group" aria-label="热量基准">
+                  <button
+                    type="button"
+                    aria-pressed={manualBasis === "total"}
+                    onClick={() => setManualBasis("total")}
+                  >
+                    本份总量
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={manualBasis === "per100g"}
+                    onClick={() => setManualBasis("per100g")}
+                  >
+                    每 100g
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs text-[var(--cal-ink-secondary)]">
+                    <label
+                      htmlFor="manualName"
+                      className="mb-1 block text-xs text-[var(--cal-ink-secondary)]"
+                    >
                       食物名称
                     </label>
                     <input
+                      id="manualName"
                       type="text"
                       value={manualName}
                       onChange={(e) => setManualName(e.target.value)}
                       placeholder="如：全麦三明治 / 蛋白棒"
-                      className="w-full rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2 text-xs"
+                      className="w-full rounded-xl bg-[var(--cal-surface-muted)] px-3 py-2 text-xs"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs text-[var(--cal-ink-secondary)]">
+                    <label
+                      htmlFor="manualGrams"
+                      className="mb-1 block text-xs text-[var(--cal-ink-secondary)]"
+                    >
                       食用克重 (g)
                     </label>
                     <input
+                      id="manualGrams"
                       type="number"
                       min={1}
                       step="any"
                       value={manualGrams}
                       onChange={(e) => setManualGrams(e.target.value)}
-                      className="w-full rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2 text-xs tabular-nums"
+                      className="w-full rounded-xl bg-[var(--cal-surface-muted)] px-3 py-2 text-xs tabular-nums"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div>
-                    <label className="mb-1 block text-xs text-[var(--cal-ink-secondary)]">
+                    <label
+                      htmlFor="manualKcal"
+                      className="mb-1 block text-xs text-[var(--cal-ink-secondary)]"
+                    >
                       {manualBasis === "total" ? "总热量 (kcal)" : "热量 (kcal/100g)"}
                     </label>
                     <input
+                      id="manualKcal"
                       type="number"
                       min={0}
                       step="any"
                       value={manualKcal}
                       onChange={(e) => setManualKcal(e.target.value)}
                       placeholder="必填"
-                      className="w-full rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2 text-xs tabular-nums"
+                      className="w-full rounded-xl bg-[var(--cal-surface-muted)] px-3 py-2 text-xs tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs text-[var(--cal-ink-secondary)]">
+                    <label
+                      htmlFor="manualProtein"
+                      className="mb-1 block text-xs text-[var(--cal-ink-secondary)]"
+                    >
                       {manualBasis === "total" ? "蛋白质 (g, 可选)" : "蛋白 (g/100g)"}
                     </label>
                     <input
+                      id="manualProtein"
                       type="number"
                       min={0}
                       step="any"
                       value={manualProtein}
                       onChange={(e) => setManualProtein(e.target.value)}
                       placeholder="0"
-                      className="w-full rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2 text-xs tabular-nums"
+                      className="w-full rounded-xl bg-[var(--cal-surface-muted)] px-3 py-2 text-xs tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs text-[var(--cal-ink-secondary)]">
+                    <label
+                      htmlFor="manualCarbs"
+                      className="mb-1 block text-xs text-[var(--cal-ink-secondary)]"
+                    >
                       {manualBasis === "total" ? "碳水 (g, 可选)" : "碳水 (g/100g)"}
                     </label>
                     <input
+                      id="manualCarbs"
                       type="number"
                       min={0}
                       step="any"
                       value={manualCarbs}
                       onChange={(e) => setManualCarbs(e.target.value)}
                       placeholder="0"
-                      className="w-full rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2 text-xs tabular-nums"
+                      className="w-full rounded-xl bg-[var(--cal-surface-muted)] px-3 py-2 text-xs tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs text-[var(--cal-ink-secondary)]">
+                    <label
+                      htmlFor="manualFat"
+                      className="mb-1 block text-xs text-[var(--cal-ink-secondary)]"
+                    >
                       {manualBasis === "total" ? "脂肪 (g, 可选)" : "脂肪 (g/100g)"}
                     </label>
                     <input
+                      id="manualFat"
                       type="number"
                       min={0}
                       step="any"
                       value={manualFat}
                       onChange={(e) => setManualFat(e.target.value)}
                       placeholder="0"
-                      className="w-full rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2 text-xs tabular-nums"
+                      className="w-full rounded-xl bg-[var(--cal-surface-muted)] px-3 py-2 text-xs tabular-nums"
                     />
                   </div>
                 </div>
@@ -2284,22 +1728,18 @@ export function FoodLogPage({
                     <input
                       type="checkbox"
                       checked={manualSaveToPersonal}
-                      onChange={(e) =>
-                        setManualSaveToPersonal(e.target.checked)
-                      }
+                      onChange={(e) => setManualSaveToPersonal(e.target.checked)}
                       className="accent-[var(--cal-ink)]"
                     />
-                    <span>同时保存到我的常吃菜</span>
+                    <span>存为常吃</span>
                   </label>
 
                   <button
                     type="submit"
                     disabled={loggingManual}
-                    className="rounded-lg bg-[var(--cal-ink)] px-4 py-2 text-xs font-medium text-[var(--cal-surface)] hover:opacity-90 disabled:opacity-50"
+                    className="rounded-full bg-[var(--cal-ink)] px-4 py-2 text-sm font-medium text-[var(--cal-surface)] hover:opacity-90 disabled:opacity-50"
                   >
-                    {loggingManual
-                      ? "保存中…"
-                      : `确认记入${MEAL_TYPE_LABELS[mealType]}`}
+                    {loggingManual ? "保存中…" : `确认记入${MEAL_TYPE_LABELS[mealType]}`}
                   </button>
                 </div>
               </form>

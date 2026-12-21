@@ -71,117 +71,72 @@ export function CalorieRing({
   ];
 
   return (
-    <section className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-4 sm:p-5">
-      <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-        {/* Precision Monochrome SVG Gauge */}
-        <div className="flex items-center gap-4 sm:gap-6">
-          <div className="relative shrink-0" style={{ width: size, height: size }}>
-            <svg
-              width={size}
-              height={size}
-              viewBox={`0 0 ${size} ${size}`}
-              className="block"
-              aria-label="今日热量预算仪表"
+    <section className="surface p-4 sm:p-5">
+      <div className="flex items-center gap-4 sm:gap-6">
+        <div className="relative aspect-square w-[48%] max-w-44 shrink-0">
+          <svg
+            width={size}
+            height={size}
+            viewBox={`0 0 ${size} ${size}`}
+            className="block size-full"
+            aria-label="热量预算"
+          >
+            {/* Track */}
+            <circle
+              cx={center}
+              cy={center}
+              r={radius}
+              fill="none"
+              stroke="var(--cal-surface-muted)"
+              strokeWidth={strokeWidth}
+            />
+
+            {/* Progress Arc */}
+            <circle
+              cx={center}
+              cy={center}
+              r={radius}
+              fill="none"
+              stroke={ringColor}
+              strokeWidth={strokeWidth}
+              strokeLinecap={clampedRatio > 0 ? "round" : "butt"}
+              strokeDasharray={circumference}
+              strokeDashoffset={dashOffset}
+              transform={`rotate(-90 ${center} ${center})`}
+              className="transition-[stroke-dashoffset,stroke] duration-300"
+            />
+          </svg>
+
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+            <span className="text-xs tracking-wide text-[var(--cal-ink-secondary)]">
+              {isOver ? "超出" : "剩余"}
+            </span>
+            <span
+              className={`mt-0.5 text-2xl font-semibold tracking-tight tabular-nums ${
+                isOver ? "text-[var(--cal-over)]" : "text-[var(--cal-ink)]"
+              }`}
             >
-              {/* Subtle instrument dial ticks at 0%, 25%, 50%, 75% */}
-              {[0, 90, 180, 270].map((deg) => (
-                <line
-                  key={deg}
-                  x1={center}
-                  y1={2}
-                  x2={center}
-                  y2={6}
-                  stroke="var(--cal-border)"
-                  strokeWidth={1.5}
-                  transform={`rotate(${deg} ${center} ${center})`}
-                />
-              ))}
-
-              {/* Track */}
-              <circle
-                cx={center}
-                cy={center}
-                r={radius}
-                fill="none"
-                stroke="var(--cal-surface-muted)"
-                strokeWidth={strokeWidth}
-              />
-
-              {/* Progress Arc */}
-              <circle
-                cx={center}
-                cy={center}
-                r={radius}
-                fill="none"
-                stroke={ringColor}
-                strokeWidth={strokeWidth}
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={dashOffset}
-                transform={`rotate(-90 ${center} ${center})`}
-                className="transition-[stroke-dashoffset,stroke] duration-300"
-              />
-            </svg>
-
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span className="text-[11px] tracking-wide text-[var(--cal-ink-secondary)]">
-                {isOver ? "超出预算" : "今日剩余"}
-              </span>
-              <span
-                className={`mt-0.5 text-2xl font-semibold tracking-tight tabular-nums ${
-                  isOver ? "text-[var(--cal-over)]" : "text-[var(--cal-ink)]"
-                }`}
-              >
-                {formatKcal(Math.abs(remainingKcal))}
-              </span>
-              <span className="text-[11px] text-[var(--cal-ink-muted)] tabular-nums">
-                kcal
-              </span>
-            </div>
-          </div>
-
-          {/* Telemetry Readout */}
-          <div className="min-w-0 flex-1 space-y-2.5">
-            <div className="flex items-baseline justify-between gap-3 border-b border-[var(--cal-border)] pb-2">
-              <span className="text-xs text-[var(--cal-ink-secondary)]">目标预算</span>
-              <span className="text-sm font-medium tabular-nums text-[var(--cal-ink)]">
-                {formatKcal(targetKcal)}{" "}
-                <span className="text-xs font-normal text-[var(--cal-ink-muted)]">kcal</span>
-              </span>
-            </div>
-
-            <div className="flex items-baseline justify-between gap-3 border-b border-[var(--cal-border)] pb-2">
-              <span className="text-xs text-[var(--cal-ink-secondary)]">饮食摄入</span>
-              <span className="text-sm font-medium tabular-nums text-[var(--cal-ink)]">
-                {formatKcal(consumed.kcal)}{" "}
-                <span className="text-xs font-normal text-[var(--cal-ink-muted)]">kcal</span>
-              </span>
-            </div>
-
-            <div className="flex items-baseline justify-between gap-3 border-b border-[var(--cal-border)] pb-2">
-              <span className="text-xs text-[var(--cal-ink-secondary)]">运动消耗</span>
-              <span className="text-sm font-medium tabular-nums text-[var(--cal-exercise)]">
-                {exerciseKcal > 0 ? `+${formatKcal(exerciseKcal)}` : "0"}{" "}
-                <span className="text-xs font-normal text-[var(--cal-ink-muted)]">kcal</span>
-              </span>
-            </div>
-
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="text-xs text-[var(--cal-ink-secondary)]">净热量</span>
-              <div className="flex items-center gap-2">
-                {streakDays > 0 && (
-                  <span className="rounded border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] px-1.5 py-0.5 text-[10px] text-[var(--cal-ink-secondary)] tabular-nums">
-                    连续 {streakDays} 天
-                  </span>
-                )}
-                <span className="text-sm font-medium tabular-nums text-[var(--cal-ink)]">
-                  {formatKcal(netKcal)}{" "}
-                  <span className="text-xs font-normal text-[var(--cal-ink-muted)]">kcal</span>
-                </span>
-              </div>
-            </div>
+              {formatKcal(Math.abs(remainingKcal))}
+            </span>
+            <span className="text-xs text-[var(--cal-ink-muted)] tabular-nums">kcal</span>
           </div>
         </div>
+
+        <dl className="min-w-0 flex-1 space-y-2 text-sm">
+          {(
+            [
+              ["目标", targetKcal],
+              ["摄入", consumed.kcal],
+              ["运动", exerciseKcal],
+              ["净值", netKcal],
+            ] as const
+          ).map(([label, value]) => (
+            <div key={label} className="flex items-baseline justify-between gap-1">
+              <dt className="text-[var(--cal-ink-secondary)]">{label}</dt>
+              <dd className="font-semibold">{formatKcal(value)}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
 
       {/* Three Tonal Macro Progress Bars */}
@@ -194,9 +149,9 @@ export function CalorieRing({
           const overMacro = macro.grams > macro.targetGrams * 1.15;
           return (
             <div key={macro.key} className="space-y-1.5">
-              <div className="flex items-baseline justify-between gap-1 text-xs">
+              <div className="flex flex-col gap-0.5 text-xs">
                 <span className="text-[var(--cal-ink-secondary)]">{macro.label}</span>
-                <span className="tabular-nums text-[11px] text-[var(--cal-ink)]">
+                <span className="tabular-nums text-xs text-[var(--cal-ink)]">
                   <strong className="font-medium">{formatGrams(macro.grams)}</strong>
                   <span className="text-[var(--cal-ink-muted)]">/{macro.targetGrams}g</span>
                 </span>
@@ -214,6 +169,9 @@ export function CalorieRing({
           );
         })}
       </div>
+      {streakDays > 0 && (
+        <p className="mt-3 text-xs text-[var(--cal-ink-secondary)]">连续记录 {streakDays} 天</p>
+      )}
     </section>
   );
 }

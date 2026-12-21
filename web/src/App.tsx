@@ -1,5 +1,7 @@
 import {
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   Dumbbell,
   LineChart,
   Moon,
@@ -14,9 +16,14 @@ import { ActivityPage } from "./pages/ActivityPage";
 import { AuthPage } from "./pages/AuthPage";
 import { FoodLogPage } from "./pages/FoodLogPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { type FoodLogMode, TodayPage } from "./pages/TodayPage";
+import { TodayPage } from "./pages/TodayPage";
 import { TrendsPage } from "./pages/TrendsPage";
-import { inferDefaultMealType, todayLocalIso } from "./utils/format";
+import {
+  formatDateWithWeekday,
+  inferDefaultMealType,
+  shiftDateIso,
+  todayLocalIso,
+} from "./utils/format";
 
 type AppRoute = "today" | "food" | "activity" | "trends" | "settings";
 
@@ -50,30 +57,29 @@ export function App() {
   const [darkMode, setDarkMode] = useState<boolean>(loadInitialDarkMode);
   const [route, setRoute] = useState<AppRoute>("today");
   const [selectedDate, setSelectedDate] = useState<string>(() => todayLocalIso());
-  const [foodMode, setFoodMode] = useState<FoodLogMode>("ai");
-  const [foodMealType, setFoodMealType] = useState<MealType>(() =>
-    inferDefaultMealType(),
-  );
+  const [foodMealType, setFoodMealType] = useState<MealType>(() => inferDefaultMealType());
   const [refreshKey, setRefreshKey] = useState(0);
 
   // Subtle monochrome toast stack
   const toastSeq = useRef(1);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  const pushToast = useCallback(
-    (message: string, tone: "default" | "error" = "default") => {
-      const id = toastSeq.current++;
-      setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 2800);
-    },
-    [],
-  );
+  const pushToast = useCallback((message: string, tone: "default" | "error" = "default") => {
+    const id = toastSeq.current++;
+    setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 2800);
+  }, []);
 
   // Sync dark mode class on <html> and persist in localStorage
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
+    document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
+      meta.content = getComputedStyle(document.documentElement)
+        .getPropertyValue("--cal-canvas")
+        .trim();
+    });
     window.localStorage.setItem(THEME_STORAGE_KEY, darkMode ? "dark" : "light");
   }, [darkMode]);
 
@@ -116,14 +122,14 @@ export function App() {
     setRefreshKey((k) => k + 1);
   }, []);
 
-  const handleOpenFoodLog = useCallback(
-    (mode: FoodLogMode, mealType?: MealType) => {
-      setFoodMode(mode);
-      setFoodMealType(mealType ?? inferDefaultMealType());
-      setRoute("food");
-    },
-    [],
-  );
+  function navigate(next: AppRoute) {
+    if (next === "food" && route !== "food") setFoodMealType(inferDefaultMealType());
+    setRoute(next);
+  }
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [route]);
 
   const handleMealLogged = useCallback(() => {
     bumpRefresh();
@@ -133,12 +139,7 @@ export function App() {
   if (bootstrapping) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[var(--cal-canvas)] p-6 text-[var(--cal-ink)]">
-        <div className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] px-6 py-4 text-center">
-          <p className="text-sm font-semibold tracking-tight">Calor</p>
-          <p className="mt-1 text-xs text-[var(--cal-ink-secondary)]">
-            正在连接服务…
-          </p>
-        </div>
+        <p className="text-2xl font-semibold tracking-tight">Calor</p>
       </main>
     );
   }
@@ -159,49 +160,21 @@ export function App() {
     );
   }
 
-  const navItems: {
-    id: AppRoute;
-    label: string;
-    mobileLabel: string;
-    icon: typeof CalendarDays;
-    inMobileBar: boolean;
-  }[] = [
-    {
-      id: "today",
-      label: "今日看板",
-      mobileLabel: "今日",
-      icon: CalendarDays,
-      inMobileBar: true,
-    },
-    {
-      id: "food",
-      label: "记录饮食",
-      mobileLabel: "记饮食",
-      icon: UtensilsCrossed,
-      inMobileBar: true,
-    },
-    {
-      id: "activity",
-      label: "体重与运动",
-      mobileLabel: "体重运动",
-      icon: Dumbbell,
-      inMobileBar: true,
-    },
-    {
-      id: "trends",
-      label: "趋势与计划",
-      mobileLabel: "趋势",
-      icon: LineChart,
-      inMobileBar: true,
-    },
-    {
-      id: "settings",
-      label: "设置与家庭",
-      mobileLabel: "设置",
-      icon: Settings,
-      inMobileBar: false,
-    },
-  ];
+  const navItems = [
+    { id: "today", label: "今日", icon: CalendarDays },
+    { id: "food", label: "记饮食", icon: UtensilsCrossed },
+    { id: "activity", label: "记录", icon: Dumbbell },
+    { id: "trends", label: "趋势", icon: LineChart },
+    { id: "settings", label: "设置", icon: Settings },
+  ] as const;
+  const dated = route === "today" || route === "food" || route === "activity";
+  const today = todayLocalIso();
+  const title =
+    route === "activity"
+      ? "体重与运动"
+      : route === "today" && selectedDate !== today
+        ? "日记"
+        : navItems.find((item) => item.id === route)?.label;
 
   return (
     <div className="min-h-screen bg-[var(--cal-canvas)] text-[var(--cal-ink)] md:flex">
@@ -213,12 +186,7 @@ export function App() {
               C
             </div>
             <div>
-              <span className="block text-sm font-semibold tracking-tight leading-none">
-                Calor
-              </span>
-              <span className="mt-0.5 block text-[10px] text-[var(--cal-ink-muted)]">
-                个人减脂量化
-              </span>
+              <span className="block text-sm font-semibold tracking-tight leading-none">Calor</span>
             </div>
           </div>
 
@@ -230,8 +198,9 @@ export function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setRoute(item.id)}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => navigate(item.id)}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-3 text-sm font-medium transition-colors ${
                     active
                       ? "bg-[var(--cal-ink)] text-[var(--cal-surface)]"
                       : "text-[var(--cal-ink-secondary)] hover:bg-[var(--cal-surface-muted)] hover:text-[var(--cal-ink)]"
@@ -251,9 +220,7 @@ export function App() {
               <p className="truncate text-xs font-medium text-[var(--cal-ink)]">
                 {user.display_name}
               </p>
-              <p className="truncate text-[11px] text-[var(--cal-ink-muted)]">
-                @{user.username}
-              </p>
+              <p className="truncate text-[11px] text-[var(--cal-ink-muted)]">@{user.username}</p>
             </div>
             <button
               type="button"
@@ -261,67 +228,77 @@ export function App() {
               className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] text-[var(--cal-ink-secondary)] hover:text-[var(--cal-ink)]"
               aria-label="切换深浅色主题"
             >
-              {darkMode ? (
-                <Sun className="h-3.5 w-3.5" />
-              ) : (
-                <Moon className="h-3.5 w-3.5" />
-              )}
+              {darkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
           </div>
         </div>
       </aside>
 
-      {/* Mobile Compact Top Header (< 768px) */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[var(--cal-border)] bg-[var(--cal-surface)]/95 px-4 py-2.5 backdrop-blur md:hidden">
-        <button
-          type="button"
-          onClick={() => setRoute("today")}
-          className="flex items-center gap-2"
+      <main
+        className={`mx-auto min-w-0 w-full flex-1 px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-6 md:py-8 ${route === "food" || route === "settings" ? "max-w-3xl" : "max-w-6xl"}`}
+      >
+        <header
+          className={`mb-4 flex items-center justify-between gap-2 ${route === "food" || route === "settings" ? "mx-auto max-w-2xl" : ""}`}
         >
-          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--cal-ink)] text-[11px] font-semibold text-[var(--cal-surface)]">
-            C
-          </div>
-          <span className="text-sm font-semibold tracking-tight">Calor</span>
-        </button>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={toggleDarkMode}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] text-[var(--cal-ink-secondary)]"
-            aria-label="切换深浅色主题"
-          >
-            {darkMode ? (
-              <Sun className="h-3.5 w-3.5" />
-            ) : (
-              <Moon className="h-3.5 w-3.5" />
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+            {dated && (
+              <p className="mt-0.5 text-[13px] text-[var(--cal-ink-secondary)]">
+                {formatDateWithWeekday(selectedDate).replace("今天 · ", "")}
+              </p>
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setRoute("settings")}
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
-              route === "settings"
-                ? "border-[var(--cal-ink)] bg-[var(--cal-ink)] text-[var(--cal-surface)]"
-                : "border-[var(--cal-border)] bg-[var(--cal-canvas)] text-[var(--cal-ink-secondary)]"
-            }`}
-            aria-label="打开设置与家庭"
-          >
-            <Settings className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </header>
-
-      {/* Main Responsive Content Container */}
-      <main className="mx-auto w-full max-w-6xl flex-1 px-3.5 pt-4 pb-24 sm:px-6 md:py-6 md:pb-8">
+          </div>
+          <div className="-mr-2 flex items-center">
+            {dated && (
+              <>
+                {selectedDate !== today && (
+                  <button
+                    type="button"
+                    className="min-h-11 px-1 text-sm"
+                    onClick={() => setSelectedDate(today)}
+                  >
+                    今天
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="前一天"
+                  onClick={() => setSelectedDate(shiftDateIso(selectedDate, -1))}
+                >
+                  <ChevronLeft size={21} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="后一天"
+                  onClick={() => setSelectedDate(shiftDateIso(selectedDate, 1))}
+                >
+                  <ChevronRight size={21} />
+                </button>
+              </>
+            )}
+            {route !== "settings" && (
+              <button
+                type="button"
+                className="icon-button md:hidden"
+                aria-label="设置"
+                onClick={() => navigate("settings")}
+              >
+                <Settings size={21} />
+              </button>
+            )}
+          </div>
+        </header>
         {route === "today" && (
           <TodayPage
+            key={selectedDate}
             selectedDate={selectedDate}
-            onChangeDate={setSelectedDate}
-            onOpenFoodLog={handleOpenFoodLog}
+            onOpenFoodLog={(meal) => {
+              setFoodMealType(meal);
+              setRoute("food");
+            }}
             onOpenActivity={() => setRoute("activity")}
-            onOpenTrends={() => setRoute("trends")}
             onToast={pushToast}
             refreshKey={refreshKey}
           />
@@ -330,7 +307,6 @@ export function App() {
         {route === "food" && (
           <FoodLogPage
             selectedDate={selectedDate}
-            initialMode={foodMode}
             initialMealType={foodMealType}
             onMealLogged={handleMealLogged}
             onToast={pushToast}
@@ -340,7 +316,6 @@ export function App() {
         {route === "activity" && (
           <ActivityPage
             selectedDate={selectedDate}
-            onChangeDate={setSelectedDate}
             onDataChanged={bumpRefresh}
             onToast={pushToast}
             refreshKey={refreshKey}
@@ -348,11 +323,7 @@ export function App() {
         )}
 
         {route === "trends" && (
-          <TrendsPage
-            onProfileUpdated={bumpRefresh}
-            onToast={pushToast}
-            refreshKey={refreshKey}
-          />
+          <TrendsPage onProfileUpdated={bumpRefresh} onToast={pushToast} refreshKey={refreshKey} />
         )}
 
         {route === "settings" && (
@@ -375,11 +346,11 @@ export function App() {
       {/* Mobile Fixed 4-Tab Bottom Bar (< 768px) */}
       <nav
         aria-label="底部导航"
-        className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-[var(--cal-border)] bg-[var(--cal-surface)]/95 backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t-[0.5px] border-[var(--cal-border)] bg-[var(--cal-surface)]/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
       >
         <div className="grid grid-cols-4">
           {navItems
-            .filter((item) => item.inMobileBar)
+            .filter((item) => item.id !== "settings")
             .map((item) => {
               const Icon = item.icon;
               const active = route === item.id;
@@ -387,17 +358,14 @@ export function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setRoute(item.id)}
-                  className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium transition-colors ${
-                    active
-                      ? "text-[var(--cal-ink)]"
-                      : "text-[var(--cal-ink-muted)]"
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => navigate(item.id)}
+                  className={`flex min-h-14 flex-col items-center justify-center gap-1 py-2 text-[11px] font-medium transition-colors ${
+                    active ? "text-[var(--cal-ink)]" : "text-[var(--cal-ink-muted)]"
                   }`}
                 >
-                  <Icon
-                    className={`h-4 w-4 ${active ? "stroke-[2.2]" : "stroke-[1.75]"}`}
-                  />
-                  <span>{item.mobileLabel}</span>
+                  <Icon className={`size-[22px] ${active ? "stroke-[2.2]" : "stroke-[1.75]"}`} />
+                  <span>{item.label}</span>
                 </button>
               );
             })}
@@ -406,7 +374,7 @@ export function App() {
 
       {/* Subtle Monochrome Toast Stack */}
       {toasts.length > 0 && (
-        <div className="pointer-events-none fixed right-4 bottom-20 z-50 flex flex-col items-end gap-2 md:bottom-6">
+        <div className="pointer-events-none fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-4 z-50 flex flex-col items-end gap-2 md:bottom-6">
           {toasts.map((t) => (
             <div
               key={t.id}

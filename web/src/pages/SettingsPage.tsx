@@ -9,7 +9,6 @@ import {
   Plus,
   RefreshCw,
   Shield,
-  Sun,
   UserPlus,
   Users,
 } from "lucide-react";
@@ -48,12 +47,6 @@ interface SettingsPageProps {
   onToast: (message: string, tone?: "default" | "error") => void;
 }
 
-const AI_SOURCE_LABELS: Record<AiSettingsResponse["source"], string> = {
-  db: "数据库配置",
-  env: "环境变量",
-  none: "未配置",
-};
-
 export function SettingsPage({
   currentUser,
   darkMode,
@@ -74,9 +67,7 @@ export function SettingsPage({
 
   // 2. My Privacy & Display Name
   const [displayName, setDisplayName] = useState(currentUser.display_name);
-  const [shareSummary, setShareSummary] = useState(
-    currentUser.share_daily_summary,
-  );
+  const [shareSummary, setShareSummary] = useState(currentUser.share_daily_summary);
   const [shareWeight, setShareWeight] = useState(currentUser.share_weight_value);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
 
@@ -178,11 +169,6 @@ export function SettingsPage({
     try {
       const res = await testAiSettings();
       setAiTestResult(res);
-      if (res.ok) {
-        onToast(`AI 连通正常（${res.latency_ms} ms）`);
-      } else {
-        onToast(res.message || "AI 测试未通过", "error");
-      }
     } catch (err) {
       const msg = formatApiError(err, "AI 连通性测试失败");
       setAiTestResult({
@@ -191,7 +177,6 @@ export function SettingsPage({
         model: model || "",
         message: msg,
       });
-      onToast(msg, "error");
     } finally {
       setTestingAi(false);
     }
@@ -240,7 +225,6 @@ export function SettingsPage({
     try {
       const res = await createFamilyInvite();
       setInvite(res);
-      onToast(`已生成 24 小时邀请码：${res.code}`);
     } catch (err) {
       onToast(formatApiError(err, "生成邀请码失败"), "error");
     } finally {
@@ -321,541 +305,424 @@ export function SettingsPage({
   }
 
   return (
-    <div className="space-y-4">
-      <header className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] px-4 py-3">
-        <h1 className="text-base font-semibold tracking-tight text-[var(--cal-ink)]">
-          设置、家庭与数据
-        </h1>
-        <p className="text-xs text-[var(--cal-ink-secondary)]">
-          当前账号：{currentUser.display_name}（@{currentUser.username} ·{" "}
-          {isAdmin ? "管理员" : "家庭成员"}）
-        </p>
-      </header>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Left Column: AI Config + Data Export & Account */}
-        <div className="space-y-4 lg:col-span-6">
-          {/* Section 1: Household Shared AI Settings */}
-          <section className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-[var(--cal-ink-secondary)]" />
-                <h2 className="text-sm font-semibold tracking-tight">
-                  AI 配置（家庭共享）
-                </h2>
-              </div>
-              {aiSettings && (
-                <span className="rounded border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] px-2 py-0.5 text-[11px] text-[var(--cal-ink-secondary)]">
-                  来源：{AI_SOURCE_LABELS[aiSettings.source]}
-                </span>
-              )}
+    <div className="mx-auto max-w-2xl space-y-4">
+      <p className="quiet break-all">
+        {currentUser.display_name} · @{currentUser.username} · {isAdmin ? "管理员" : "家庭成员"}
+      </p>
+      <section className="surface divide-y divide-[var(--cal-border)] px-4">
+        <label className="flex min-h-14 items-center gap-3">
+          <Moon size={18} />
+          深色模式
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch ml-auto"
+            checked={darkMode}
+            onChange={onToggleDarkMode}
+          />
+        </label>
+        <details className="settings-group">
+          <summary>
+            <KeyRound size={18} />
+            家庭共享 AI
+            <span className="quiet ml-auto">{aiSettings?.has_api_key ? "已配置" : "未配置"}</span>
+          </summary>
+          <form onSubmit={(e) => void handleSaveAi(e)} className="mt-3.5 space-y-3">
+            <div>
+              <label
+                htmlFor="baseUrl"
+                className="mb-1 block text-xs text-[var(--cal-ink-secondary)]"
+              >
+                API Base URL
+              </label>
+              <input
+                id="baseUrl"
+                type="text"
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                placeholder="例如 https://api.openai.com/v1"
+                className="w-full rounded-xl bg-[var(--cal-surface-muted)] px-3 py-2 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)]"
+              />
             </div>
 
-            <p className="mt-1 text-xs text-[var(--cal-ink-secondary)]">
-              支持任意 OpenAI 兼容视觉大模型接口。未配置时本地食物库、套餐与 METs 功能仍 100% 可用。
-            </p>
-
-            <form
-              onSubmit={(e) => void handleSaveAi(e)}
-              className="mt-3.5 space-y-3"
-            >
-              <div>
-                <label className="mb-1 block text-xs text-[var(--cal-ink-secondary)]">
-                  API Base URL
-                </label>
-                <input
-                  type="text"
-                  value={baseUrl}
-                  onChange={(e) => setBaseUrl(e.target.value)}
-                  placeholder="例如 https://api.openai.com/v1"
-                  className="w-full rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)] focus:border-[var(--cal-ink-secondary)] focus:outline-none"
-                />
+            <div>
+              <label htmlFor="model" className="mb-1 block text-xs text-[var(--cal-ink-secondary)]">
+                模型
+              </label>
+              <input
+                id="model"
+                type="text"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                placeholder="模型名称"
+                className="w-full rounded-xl bg-[var(--cal-surface-muted)] px-3 py-2 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)]"
+              />
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {["gpt-6.1-terra", "gpt-6-luna", "gpt-6.2-sol"].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setModel(preset)}
+                    aria-pressed={model === preset}
+                    className={`rounded-full px-2.5 py-1.5 text-xs transition-colors ${
+                      model === preset
+                        ? "border-[var(--cal-ink)] bg-[var(--cal-ink)] text-[var(--cal-surface)]"
+                        : "border-[var(--cal-border)] bg-[var(--cal-surface-muted)] text-[var(--cal-ink-secondary)] hover:text-[var(--cal-ink)]"
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
               </div>
+            </div>
 
-              <div>
-                <label className="mb-1 block text-xs text-[var(--cal-ink-secondary)]">
-                  模型名称 (Model)
-                </label>
-                <input
-                  type="text"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder="例如 gpt-6.1-terra / gpt-6-luna / gpt-6.2-sol"
-                  className="w-full rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)] focus:border-[var(--cal-ink-secondary)] focus:outline-none"
-                />
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {[
-                    { id: "gpt-6.1-terra", label: "gpt-6.1-terra · 视觉推荐" },
-                    { id: "gpt-6-luna", label: "gpt-6-luna · 极致省钱" },
-                    { id: "gpt-6.2-sol", label: "gpt-6.2-sol · 均衡" },
-                  ].map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => setModel(preset.id)}
-                      className={`rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
-                        model === preset.id
-                          ? "border-[var(--cal-ink)] bg-[var(--cal-ink)] text-[var(--cal-surface)]"
-                          : "border-[var(--cal-border)] bg-[var(--cal-surface-muted)] text-[var(--cal-ink-secondary)] hover:text-[var(--cal-ink)]"
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
+            <div>
+              <div className="mb-1 flex items-center justify-between text-xs">
+                <label className="text-[var(--cal-ink-secondary)]">API Key</label>
+                {aiSettings?.has_api_key ? (
+                  <span className="text-xs text-[var(--cal-ok)] tabular-nums">
+                    已配置 {aiSettings.api_key_masked}
+                  </span>
+                ) : (
+                  <span className="text-xs text-[var(--cal-ink-muted)]">尚未设置密钥</span>
+                )}
+              </div>
+              <input
+                type="password"
+                aria-label="API Key"
+                value={apiKeyInput}
+                onChange={(e) => setApiKeyInput(e.target.value)}
+                placeholder={aiSettings?.has_api_key ? "留空保留原密钥" : "输入密钥"}
+                autoComplete="off"
+                className="w-full rounded-xl bg-[var(--cal-surface-muted)] px-3 py-2 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)]"
+              />
+            </div>
+
+            {aiTestResult && (
+              <div
+                className={`rounded-lg border px-3 py-2 text-xs ${
+                  aiTestResult.ok
+                    ? "border-[var(--cal-ok)]/40 bg-[var(--cal-surface-muted)]/60 text-[var(--cal-ok)]"
+                    : "border-[var(--cal-over)]/40 bg-[var(--cal-surface-muted)]/60 text-[var(--cal-over)]"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 tabular-nums">
+                  <span className="font-medium">{aiTestResult.ok ? "连接成功" : "连接失败"}</span>
                 </div>
+                {!aiTestResult.ok && <p className="break-all">{aiTestResult.message}</p>}
               </div>
+            )}
 
-              <div>
-                <div className="mb-1 flex items-center justify-between text-xs">
-                  <label className="text-[var(--cal-ink-secondary)]">
-                    API Key
-                  </label>
-                  {aiSettings?.has_api_key ? (
-                    <span className="text-[11px] text-[var(--cal-ok)] tabular-nums">
-                      已配置 {aiSettings.api_key_masked}
-                    </span>
-                  ) : (
-                    <span className="text-[11px] text-[var(--cal-ink-muted)]">
-                      尚未设置密钥
-                    </span>
-                  )}
-                </div>
-                <input
-                  type="password"
-                  value={apiKeyInput}
-                  onChange={(e) => setApiKeyInput(e.target.value)}
-                  placeholder={
-                    aiSettings?.has_api_key
-                      ? "留空保留现有密钥，输入新值则覆盖"
-                      : "输入 API Key (sk-...)"
-                  }
-                  autoComplete="off"
-                  className="w-full rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)] focus:border-[var(--cal-ink-secondary)] focus:outline-none"
-                />
-              </div>
-
-              {aiTestResult && (
-                <div
-                  className={`rounded-lg border px-3 py-2 text-xs ${
-                    aiTestResult.ok
-                      ? "border-[var(--cal-ok)]/40 bg-[var(--cal-surface-muted)]/60 text-[var(--cal-ok)]"
-                      : "border-[var(--cal-over)]/40 bg-[var(--cal-surface-muted)]/60 text-[var(--cal-over)]"
-                  }`}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={testingAi}
+                  onClick={() => void handleTestAi()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--cal-surface-muted)] px-3 py-2 text-sm font-medium text-[var(--cal-ink)] hover:opacity-90 disabled:opacity-50"
                 >
-                  <div className="flex items-center justify-between gap-2 tabular-nums">
-                    <span className="font-medium">
-                      {aiTestResult.ok ? "连接成功" : "连接失败"}
-                    </span>
-                    {aiTestResult.latency_ms > 0 && (
-                      <span>{aiTestResult.latency_ms} ms</span>
-                    )}
-                  </div>
-                  <p className="mt-0.5 text-[11px] opacity-90">
-                    {aiTestResult.message}
-                  </p>
-                </div>
-              )}
+                  <RefreshCw className={`h-3.5 w-3.5 ${testingAi ? "animate-spin" : ""}`} />
+                  <span>{testingAi ? "测试中…" : "测试连接"}</span>
+                </button>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div className="flex items-center gap-2">
+                {aiSettings?.has_api_key && aiSettings.source === "db" && (
                   <button
                     type="button"
-                    disabled={testingAi}
-                    onClick={() => void handleTestAi()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] px-3 py-2 text-xs font-medium text-[var(--cal-ink)] hover:opacity-90 disabled:opacity-50"
+                    disabled={savingAi}
+                    onClick={() => void handleClearAiKey()}
+                    className="rounded-lg px-2 py-2 text-xs text-[var(--cal-ink-secondary)] hover:text-[var(--cal-over)]"
                   >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${testingAi ? "animate-spin" : ""}`}
-                    />
-                    <span>{testingAi ? "测试中…" : "测试连接"}</span>
+                    清除密钥
                   </button>
+                )}
+              </div>
 
-                  {aiSettings?.has_api_key && aiSettings.source === "db" && (
-                    <button
-                      type="button"
-                      disabled={savingAi}
-                      onClick={() => void handleClearAiKey()}
-                      className="rounded-lg border border-[var(--cal-border)] px-2.5 py-2 text-xs text-[var(--cal-ink-secondary)] hover:text-[var(--cal-over)]"
-                    >
-                      清除密钥
-                    </button>
-                  )}
+              <button
+                type="submit"
+                disabled={savingAi}
+                className="rounded-full bg-[var(--cal-ink)] px-4 py-2 text-sm font-medium text-[var(--cal-surface)] hover:opacity-90 disabled:opacity-50"
+              >
+                {savingAi ? "保存中…" : "保存配置"}
+              </button>
+            </div>
+          </form>
+        </details>
+        <details className="settings-group">
+          <summary>
+            <Shield size={18} />
+            家庭与隐私
+            <span className="quiet ml-auto">{members.length} 人</span>
+          </summary>
+          <div className="mb-4">
+            <form onSubmit={(e) => void handleSavePrivacy(e)} className="mt-3 space-y-3">
+              <div>
+                <label
+                  htmlFor="displayName"
+                  className="mb-1 block text-xs text-[var(--cal-ink-secondary)]"
+                >
+                  昵称
+                </label>
+                <input
+                  id="displayName"
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="w-full rounded-xl bg-[var(--cal-surface-muted)] px-3 py-2 text-xs text-[var(--cal-ink)]"
+                />
+              </div>
+
+              <label className="flex cursor-pointer items-start justify-between gap-3 py-2.5">
+                <div>
+                  <span className="block text-sm font-medium text-[var(--cal-ink)]">
+                    共享热量与运动摘要
+                  </span>
                 </div>
+                <input
+                  type="checkbox"
+                  checked={shareSummary}
+                  onChange={(e) => setShareSummary(e.target.checked)}
+                  className="switch"
+                />
+              </label>
 
+              <label className="flex cursor-pointer items-start justify-between gap-3 py-2.5">
+                <div>
+                  <span className="block text-sm font-medium text-[var(--cal-ink)]">
+                    共享体重数值
+                  </span>
+                  <span className="block text-xs text-[var(--cal-ink-muted)]">
+                    关闭后仅显示是否称重
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={shareWeight}
+                  onChange={(e) => setShareWeight(e.target.checked)}
+                  className="switch"
+                />
+              </label>
+
+              <div className="flex justify-end">
                 <button
                   type="submit"
-                  disabled={savingAi}
-                  className="rounded-lg bg-[var(--cal-ink)] px-4 py-2 text-xs font-medium text-[var(--cal-surface)] hover:opacity-90 disabled:opacity-50"
+                  disabled={savingPrivacy}
+                  className="rounded-full bg-[var(--cal-ink)] px-4 py-1.5 text-sm font-medium text-[var(--cal-surface)] hover:opacity-90 disabled:opacity-50"
                 >
-                  {savingAi ? "保存中…" : "保存配置"}
+                  {savingPrivacy ? "保存中…" : "保存共享设置"}
                 </button>
               </div>
             </form>
-          </section>
+          </div>
 
-          {/* Section 4: Data Export, Appearance & Logout */}
-          <section className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-4 space-y-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <Download className="h-4 w-4 text-[var(--cal-ink-secondary)]" />
-                <h2 className="text-sm font-semibold tracking-tight">
-                  数据导出与外观
-                </h2>
-              </div>
-              <p className="mt-1 text-xs text-[var(--cal-ink-secondary)]">
-                导出当前账号全部体重、饮食、运动与档案历史，数据完全归你所有。
-              </p>
-
-              <div className="mt-3 grid grid-cols-2 gap-2.5">
-                <a
-                  href={exportUrl("json")}
-                  download
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] px-3 py-2 text-xs font-medium text-[var(--cal-ink)] hover:opacity-90"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>导出全量 JSON</span>
-                </a>
-                <a
-                  href={exportUrl("csv")}
-                  download
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] px-3 py-2 text-xs font-medium text-[var(--cal-ink)] hover:opacity-90"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>导出 CSV 表格</span>
-                </a>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between border-t border-[var(--cal-border)] pt-3.5">
-              <div>
-                <p className="text-xs font-medium text-[var(--cal-ink)]">
-                  界面配色模式
-                </p>
-                <p className="text-[11px] text-[var(--cal-ink-muted)]">
-                  {darkMode ? "深色冷曜石模式" : "亮色冷纸模式"}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onToggleDarkMode}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] px-3 py-1.5 text-xs font-medium text-[var(--cal-ink)]"
-              >
-                {darkMode ? (
-                  <>
-                    <Sun className="h-3.5 w-3.5" />
-                    <span>切换亮色</span>
-                  </>
-                ) : (
-                  <>
-                    <Moon className="h-3.5 w-3.5" />
-                    <span>切换深色</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between border-t border-[var(--cal-border)] pt-3.5">
-              <div>
-                <p className="text-xs font-medium text-[var(--cal-ink)]">
-                  退出当前设备登录
-                </p>
-                <p className="text-[11px] text-[var(--cal-ink-muted)]">
-                  仅注销本浏览器会话，不影响其他已登录设备
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={loggingOut}
-                onClick={() => void handleLogout()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--cal-border)] px-3 py-1.5 text-xs font-medium text-[var(--cal-over)] hover:bg-[var(--cal-surface-muted)] disabled:opacity-50"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span>{loggingOut ? "退出中…" : "退出登录"}</span>
-              </button>
-            </div>
-          </section>
-        </div>
-
-        {/* Right Column: Family Members & Privacy + Multi-device Sessions */}
-        <div className="space-y-4 lg:col-span-6">
-          {/* Section 2: Privacy & Household Members */}
-          <section className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-4 space-y-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <Shield className="h-4 w-4 text-[var(--cal-ink-secondary)]" />
-                <h2 className="text-sm font-semibold tracking-tight">
-                  个人隐私与家庭共享
-                </h2>
-              </div>
-
-              <form
-                onSubmit={(e) => void handleSavePrivacy(e)}
-                className="mt-3 space-y-3"
-              >
-                <div>
-                  <label className="mb-1 block text-xs text-[var(--cal-ink-secondary)]">
-                    家庭显示昵称
-                  </label>
-                  <input
-                    type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    className="w-full rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2 text-xs text-[var(--cal-ink)] focus:border-[var(--cal-ink-secondary)] focus:outline-none"
-                  />
-                </div>
-
-                <label className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2.5">
-                  <div>
-                    <span className="block text-xs font-medium text-[var(--cal-ink)]">
-                      向伴侣展示今日热量与运动摘要
-                    </span>
-                    <span className="block text-[11px] text-[var(--cal-ink-muted)]">
-                      在家庭今日进度条显示你的摄入/目标、运动消耗与连续打卡天数
-                    </span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={shareSummary}
-                    onChange={(e) => setShareSummary(e.target.checked)}
-                    className="mt-0.5 accent-[var(--cal-ink)]"
-                  />
-                </label>
-
-                <label className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2.5">
-                  <div>
-                    <span className="block text-xs font-medium text-[var(--cal-ink)]">
-                      公开具体体重数值（kg）
-                    </span>
-                    <span className="block text-[11px] text-[var(--cal-ink-muted)]">
-                      关闭时伴侣仅可见「已称重 / 未称重」，不暴露具体公斤数
-                    </span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={shareWeight}
-                    onChange={(e) => setShareWeight(e.target.checked)}
-                    className="mt-0.5 accent-[var(--cal-ink)]"
-                  />
-                </label>
-
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={savingPrivacy}
-                    className="rounded-lg bg-[var(--cal-ink)] px-4 py-1.5 text-xs font-medium text-[var(--cal-surface)] hover:opacity-90 disabled:opacity-50"
-                  >
-                    {savingPrivacy ? "保存中…" : "保存共享设置"}
-                  </button>
-                </div>
-              </form>
-            </div>
-
-            {/* Household Members List */}
-            <div className="border-t border-[var(--cal-border)] pt-3.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4 text-[var(--cal-ink-secondary)]" />
-                  <h3 className="text-xs font-semibold text-[var(--cal-ink)]">
-                    家庭成员（{members.length}）
-                  </h3>
-                </div>
-              </div>
-
-              <ul className="mt-2.5 divide-y divide-[var(--cal-border)]">
-                {members.map((m) => (
-                  <li
-                    key={m.id}
-                    className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <span className="font-medium text-[var(--cal-ink)]">
-                        {m.display_name}
-                      </span>
-                      <span className="ml-1.5 text-[var(--cal-ink-muted)]">
-                        @{m.username}
-                      </span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5 text-[10px]">
-                      <span className="rounded bg-[var(--cal-surface-muted)] px-1.5 py-0.5 text-[var(--cal-ink-secondary)]">
-                        {m.role === "admin" ? "管理员" : "成员"}
-                      </span>
-                      {m.share_daily_summary && (
-                        <span className="rounded border border-[var(--cal-border)] px-1.5 py-0.5 text-[var(--cal-ok)]">
-                          共享摘要
-                        </span>
-                      )}
-                      {m.share_weight_value && (
-                        <span className="rounded border border-[var(--cal-border)] px-1.5 py-0.5 text-[var(--cal-ink-secondary)]">
-                          共享体重
-                        </span>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-
-              {/* Admin Controls: Invite Code + Direct Create Partner */}
-              {isAdmin && (
-                <div className="mt-3.5 space-y-3 border-t border-[var(--cal-border)] pt-3.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={creatingInvite}
-                      onClick={() => void handleGenerateInvite()}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--cal-ink)] px-3 py-1.5 text-xs font-medium text-[var(--cal-surface)] hover:opacity-90 disabled:opacity-50"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>
-                        {creatingInvite ? "生成中…" : "生成 24h 家庭邀请码"}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowCreateMember((v) => !v)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] px-3 py-1.5 text-xs font-medium text-[var(--cal-ink)]"
-                    >
-                      <UserPlus className="h-3.5 w-3.5" />
-                      <span>
-                        {showCreateMember ? "收起建号表单" : "直接为伴侣建号"}
-                      </span>
-                    </button>
-                  </div>
-
-                  {invite && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] px-3 py-2.5">
-                      <div>
-                        <span className="block text-[11px] text-[var(--cal-ink-muted)]">
-                          一次性家庭邀请码（有效至{" "}
-                          {formatDateTimeShort(invite.expires_at)}）
-                        </span>
-                        <span className="mt-0.5 block font-mono text-lg font-semibold tracking-[0.2em] tabular-nums text-[var(--cal-ink)]">
-                          {invite.code}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyInvite()}
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--cal-ink)]"
-                      >
-                        {copiedInvite ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-[var(--cal-ok)]" />
-                            <span>已复制</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5" />
-                            <span>复制</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  )}
-
-                  {showCreateMember && (
-                    <form
-                      onSubmit={(e) => void handleCreateMember(e)}
-                      className="space-y-2.5 rounded-lg border border-[var(--cal-border)] bg-[var(--cal-canvas)] p-3"
-                    >
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        <input
-                          type="text"
-                          value={newUsername}
-                          onChange={(e) => setNewUsername(e.target.value)}
-                          placeholder="伴侣用户名（英文/数字）"
-                          className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2.5 py-1.5 text-xs"
-                        />
-                        <input
-                          type="text"
-                          value={newDisplayName}
-                          onChange={(e) => setNewDisplayName(e.target.value)}
-                          placeholder="显示昵称"
-                          className="rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2.5 py-1.5 text-xs"
-                        />
-                      </div>
-                      <div className="flex gap-2">
-                        <input
-                          type="password"
-                          value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          placeholder="初始登录密码（至少 6 位）"
-                          className="min-w-0 flex-1 rounded-md border border-[var(--cal-border)] bg-[var(--cal-surface)] px-2.5 py-1.5 text-xs"
-                        />
-                        <button
-                          type="submit"
-                          disabled={creatingMember}
-                          className="shrink-0 rounded-md bg-[var(--cal-ink)] px-3.5 py-1.5 text-xs font-medium text-[var(--cal-surface)]"
-                        >
-                          {creatingMember ? "创建中…" : "创建"}
-                        </button>
-                      </div>
-                    </form>
-                  )}
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/* Section 3: Active Multi-device Sessions */}
-          <section className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-4">
+          {/* Household Members List */}
+          <div className="border-t border-[var(--cal-border)] pt-3.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <MonitorSmartphone className="h-4 w-4 text-[var(--cal-ink-secondary)]" />
-                <h2 className="text-sm font-semibold tracking-tight">
-                  多设备登录会话
-                </h2>
+                <Users className="h-4 w-4 text-[var(--cal-ink-secondary)]" />
+                <h3 className="text-xs font-semibold text-[var(--cal-ink)]">
+                  家庭成员（{members.length}）
+                </h3>
               </div>
-              <span className="text-xs text-[var(--cal-ink-muted)] tabular-nums">
-                {sessions.length} 台设备
-              </span>
             </div>
 
-            {sessions.length === 0 ? (
-              <p className="mt-3 text-xs text-[var(--cal-ink-muted)]">
-                暂无活跃会话记录
-              </p>
-            ) : (
-              <ul className="mt-3 divide-y divide-[var(--cal-border)]">
-                {sessions.map((sess) => (
-                  <li
-                    key={sess.id}
-                    className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate font-medium text-[var(--cal-ink)]">
-                          {sess.device_label || "Web 浏览器"}
-                        </span>
-                        {sess.is_current && (
-                          <span className="rounded border border-[var(--cal-ok)]/40 bg-[var(--cal-surface-muted)] px-1.5 py-0.5 text-[10px] text-[var(--cal-ok)]">
-                            当前设备
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-[11px] text-[var(--cal-ink-muted)] tabular-nums">
-                        最近活跃：{formatDateTimeShort(sess.last_seen_at)} · 登录于{" "}
-                        {formatDateTimeShort(sess.created_at)}
-                      </p>
-                    </div>
-
-                    {!sess.is_current && (
-                      <button
-                        type="button"
-                        disabled={revokingId === sess.id}
-                        onClick={() => void handleRevokeSession(sess.id)}
-                        className="shrink-0 rounded-md border border-[var(--cal-border)] px-2.5 py-1 text-[11px] text-[var(--cal-ink-secondary)] hover:bg-[var(--cal-surface-muted)] hover:text-[var(--cal-over)] disabled:opacity-50"
-                      >
-                        {revokingId === sess.id ? "撤销中…" : "撤销"}
-                      </button>
+            <ul className="mt-2.5 divide-y divide-[var(--cal-border)]">
+              {members.map((m) => (
+                <li
+                  key={m.id}
+                  className="flex flex-wrap break-all items-center justify-between gap-2 py-2 first:pt-0 last:pb-0 text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="font-medium text-[var(--cal-ink)]">{m.display_name}</span>
+                    <span className="ml-1.5 text-[var(--cal-ink-muted)]">@{m.username}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs">
+                    <span className="rounded bg-[var(--cal-surface-muted)] px-1.5 py-0.5 text-[var(--cal-ink-secondary)]">
+                      {m.role === "admin" ? "管理员" : "成员"}
+                    </span>
+                    {m.share_daily_summary && (
+                      <span className="rounded border border-[var(--cal-border)] px-1.5 py-0.5 text-[var(--cal-ok)]">
+                        共享摘要
+                      </span>
                     )}
-                  </li>
-                ))}
-              </ul>
+                    {m.share_weight_value && (
+                      <span className="rounded border border-[var(--cal-border)] px-1.5 py-0.5 text-[var(--cal-ink-secondary)]">
+                        共享体重
+                      </span>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            {/* Admin Controls: Invite Code + Direct Create Partner */}
+            {isAdmin && (
+              <div className="mt-3.5 space-y-3 border-t border-[var(--cal-border)] pt-3.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={creatingInvite}
+                    onClick={() => void handleGenerateInvite()}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--cal-ink)] px-3 py-1.5 text-sm font-medium text-[var(--cal-surface)] hover:opacity-90 disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{creatingInvite ? "生成中…" : "生成邀请码"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateMember((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--cal-surface-muted)] px-3 py-1.5 text-sm font-medium text-[var(--cal-ink)]"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    <span>{showCreateMember ? "收起" : "添加成员"}</span>
+                  </button>
+                </div>
+
+                {invite && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <div>
+                      <span className="block text-xs text-[var(--cal-ink-muted)]">
+                        邀请码（有效至 {formatDateTimeShort(invite.expires_at)}）
+                      </span>
+                      <span className="mt-0.5 block font-mono text-lg font-semibold tracking-[0.2em] tabular-nums text-[var(--cal-ink)]">
+                        {invite.code}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyInvite()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[var(--cal-surface-muted)] px-2.5 py-1.5 text-sm font-medium text-[var(--cal-ink)]"
+                    >
+                      {copiedInvite ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-[var(--cal-ok)]" />
+                          <span>已复制</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>复制</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                {showCreateMember && (
+                  <form onSubmit={(e) => void handleCreateMember(e)} className="space-y-2.5">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        value={newUsername}
+                        onChange={(e) => setNewUsername(e.target.value)}
+                        placeholder="伴侣用户名（英文/数字）"
+                        className="rounded-lg bg-[var(--cal-surface-muted)] px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={newDisplayName}
+                        onChange={(e) => setNewDisplayName(e.target.value)}
+                        placeholder="显示昵称"
+                        className="rounded-lg bg-[var(--cal-surface-muted)] px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="初始登录密码（至少 6 位）"
+                        className="min-w-0 flex-1 rounded-lg bg-[var(--cal-surface-muted)] px-2.5 py-1.5 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        disabled={creatingMember}
+                        className="shrink-0 rounded-md bg-[var(--cal-ink)] px-3.5 py-1.5 text-sm font-medium text-[var(--cal-surface)]"
+                      >
+                        {creatingMember ? "创建中…" : "创建"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
             )}
-          </section>
-        </div>
-      </div>
+          </div>
+        </details>
+        <details className="settings-group">
+          <summary>
+            <MonitorSmartphone size={18} />
+            登录设备
+            <span className="quiet ml-auto">{sessions.length} 台</span>
+          </summary>
+          {sessions.length === 0 ? (
+            <p className="mt-3 text-xs text-[var(--cal-ink-muted)]">暂无登录设备</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-[var(--cal-border)]">
+              {sessions.map((sess) => (
+                <li
+                  key={sess.id}
+                  className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate font-medium text-[var(--cal-ink)]">
+                        {sess.device_label || "Web 浏览器"}
+                      </span>
+                      {sess.is_current && (
+                        <span className="rounded border border-[var(--cal-ok)]/40 bg-[var(--cal-surface-muted)] px-1.5 py-0.5 text-xs text-[var(--cal-ok)]">
+                          当前设备
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-xs text-[var(--cal-ink-muted)] tabular-nums">
+                      最近使用 {formatDateTimeShort(sess.last_seen_at)} · 登录于{" "}
+                      {formatDateTimeShort(sess.created_at)}
+                    </p>
+                  </div>
+
+                  {!sess.is_current && (
+                    <button
+                      type="button"
+                      disabled={revokingId === sess.id}
+                      onClick={() => void handleRevokeSession(sess.id)}
+                      className="shrink-0 rounded-md border border-[var(--cal-border)] px-2.5 py-1 text-xs text-[var(--cal-ink-secondary)] hover:bg-[var(--cal-surface-muted)] hover:text-[var(--cal-over)] disabled:opacity-50"
+                    >
+                      {revokingId === sess.id ? "撤销中…" : "撤销"}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </details>
+        <details className="settings-group">
+          <summary>
+            <Download size={18} />
+            导出数据
+          </summary>
+          <div className="flex gap-3">
+            {(["json", "csv"] as const).map((format) => (
+              <a
+                key={format}
+                href={exportUrl(format)}
+                download
+                className="flex min-h-11 flex-1 items-center justify-center rounded-xl bg-[var(--cal-surface-muted)] text-sm font-medium"
+              >
+                {format.toUpperCase()}
+              </a>
+            ))}
+          </div>
+        </details>
+      </section>
+      <button
+        type="button"
+        onClick={handleLogout}
+        disabled={loggingOut}
+        className="surface flex min-h-14 w-full items-center justify-center gap-2 text-[var(--cal-over)]"
+      >
+        <LogOut size={17} />
+        {loggingOut ? "退出中…" : "退出此设备"}
+      </button>
     </div>
   );
 }

@@ -139,16 +139,6 @@ export function sumNutrition(items: readonly Nutrition[]): Nutrition {
   };
 }
 
-export function scaleNutrition(nutrition: Nutrition, factor: number): Nutrition {
-  const f = Math.max(0, Number.isFinite(factor) ? factor : 0);
-  return {
-    kcal: round1(nutrition.kcal * f),
-    protein_g: round1(nutrition.protein_g * f),
-    carbs_g: round1(nutrition.carbs_g * f),
-    fat_g: round1(nutrition.fat_g * f),
-  };
-}
-
 export function estimateMetKcal(met: number, weightKg: number, durationMin: number): number {
   const safeMet = Math.max(0, met);
   const safeWeight = Math.max(30, weightKg);
@@ -181,16 +171,6 @@ export function formatSignedDelta(v: number, decimals = 1): string {
   }
   const fixed = v.toFixed(decimals);
   return v > 0 ? `+${fixed}` : fixed;
-}
-
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(0)} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export function inferDefaultMealType(now = new Date()): MealType {

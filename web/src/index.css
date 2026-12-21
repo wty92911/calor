@@ -4,13 +4,16 @@
 
 @layer base {
   :root {
-    --cal-canvas: #f6f7f8;
+    color-scheme: light;
+    --cal-segment: #e7e7eb;
+    --cal-selected: #fff;
+    --cal-canvas: #f5f5f7;
     --cal-surface: #ffffff;
-    --cal-surface-muted: #eff1f3;
-    --cal-border: #e5e7eb;
+    --cal-surface-muted: #efeff2;
+    --cal-border: #e5e5ea;
     --cal-ink: #111315;
-    --cal-ink-secondary: #5c6470;
-    --cal-ink-muted: #8d96a3;
+    --cal-ink-secondary: #6e6e73;
+    --cal-ink-muted: #737379;
     --cal-accent: #1f2937;
     --cal-ok: #4a6b5d;
     --cal-warn: #7c6f5b;
@@ -19,24 +22,30 @@
   }
 
   .dark {
-    --cal-canvas: #0e1012;
-    --cal-surface: #16191d;
-    --cal-surface-muted: #1e2228;
-    --cal-border: #262b31;
-    --cal-ink: #e6e9ec;
-    --cal-ink-secondary: #9aa3ae;
-    --cal-ink-muted: #67707c;
-    --cal-accent: #e6e9ec;
-    --cal-ok: #6f9484;
+    color-scheme: dark;
+    --cal-segment: #2c2c2e;
+    --cal-selected: #48484a;
+    --cal-canvas: #000000;
+    --cal-surface: #1c1c1e;
+    --cal-surface-muted: #2c2c2e;
+    --cal-border: #38383a;
+    --cal-ink: #f5f5f7;
+    --cal-ink-secondary: #b4b4ba;
+    --cal-ink-muted: #a1a1a6;
+    --cal-accent: #f5f5f7;
+    --cal-ok: #93b5a5;
     --cal-warn: #a69882;
-    --cal-over: #b37d7d;
-    --cal-exercise: #7a93aa;
+    --cal-over: #d49d9d;
+    --cal-exercise: #a3b9cd;
   }
 
   html {
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    font-family:
+      -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", "Hiragino Sans GB",
+      sans-serif;
     background-color: var(--cal-canvas);
     color: var(--cal-ink);
+    font-variant-numeric: tabular-nums;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -45,24 +54,53 @@
     color: var(--cal-ink);
   }
 
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
+  @media (max-width: 767px) {
+    button {
+      min-height: 36px;
+    }
+  }
+
+  button,
+  summary {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  button:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+
+  button:active:not(:disabled) {
+    opacity: 0.65;
+  }
+
+  input,
+  select,
+  textarea {
+    min-width: 0;
+    accent-color: var(--cal-ink);
+  }
+
+  input[type="checkbox"] {
+    width: 1.2rem;
+    height: 1.2rem;
+    flex-shrink: 0;
   }
 
   input[type="range"].cal-slider {
     -webkit-appearance: none;
     appearance: none;
-    height: 4px;
+    height: 40px;
     border-radius: 9999px;
-    background: var(--cal-border);
-    outline: none;
+    background: linear-gradient(var(--cal-border), var(--cal-border)) center / 100% 4px no-repeat;
   }
 
   input[type="range"].cal-slider::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 16px;
-    height: 16px;
+    width: 22px;
+    height: 22px;
     border-radius: 9999px;
     background: var(--cal-ink);
     border: 2px solid var(--cal-surface);
@@ -71,8 +109,8 @@
   }
 
   input[type="range"].cal-slider::-moz-range-thumb {
-    width: 16px;
-    height: 16px;
+    width: 22px;
+    height: 22px;
     border-radius: 9999px;
     background: var(--cal-ink);
     border: 2px solid var(--cal-surface);
@@ -81,6 +119,158 @@
   }
 }
 
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+@layer components {
+  .surface,
+  .inset-list {
+    @apply rounded-2xl bg-[var(--cal-surface)];
+  }
+
+  .inset-list {
+    @apply px-4;
+  }
+
+  .inset-list > li + li {
+    border-top: 0.5px solid var(--cal-border);
+  }
+
+  .segments {
+    @apply flex rounded-xl bg-[var(--cal-segment)] p-[3px];
+  }
+
+  .segments > button {
+    @apply min-h-9 flex-1 rounded-[9px] px-1 text-sm font-medium whitespace-nowrap;
+    transition:
+      background-color 150ms,
+      box-shadow 150ms;
+  }
+
+  .segments > button[aria-pressed="true"] {
+    background: var(--cal-selected);
+    box-shadow: 0 1px 4px #0002;
+  }
+
+  .icon-button {
+    @apply inline-flex size-11 shrink-0 items-center justify-center rounded-full;
+  }
+
+  .composer-input:focus {
+    outline: none;
+  }
+
+  .primary {
+    @apply min-h-11 rounded-full bg-[var(--cal-ink)] px-6 text-sm font-semibold text-[var(--cal-surface)];
+  }
+
+  .quiet {
+    @apply px-1 text-sm text-[var(--cal-ink-secondary)];
+  }
+
+  .amount {
+    @apply w-20 rounded-lg bg-[var(--cal-surface-muted)] px-2 py-2 text-right;
+  }
+
+  .settings-group > summary {
+    @apply flex min-h-14 items-center gap-3;
+  }
+
+  .settings-group > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .settings-group > summary::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border: solid var(--cal-ink-muted);
+    border-width: 1.5px 1.5px 0 0;
+    transform: rotate(45deg);
+    transition: transform 180ms;
+  }
+
+  .settings-group > summary:has(> svg:only-child)::after {
+    margin-left: auto;
+  }
+
+  .settings-group[open] > summary::after {
+    transform: rotate(135deg);
+  }
+
+  .settings-group[open] {
+    padding-bottom: 1rem;
+  }
+
+  .switch {
+    -webkit-appearance: none;
+    appearance: none;
+    cursor: pointer;
+    width: 48px;
+    height: 28px;
+    padding: 2px;
+    background: var(--cal-border);
+    border-radius: 99px;
+  }
+
+  .switch::before {
+    content: "";
+    display: block;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: white;
+    box-shadow: 0 1px 3px #0003;
+    transition: transform 180ms;
+  }
+
+  .switch:checked {
+    background: var(--cal-ok);
+  }
+
+  .switch:checked::before {
+    transform: translateX(20px);
+  }
+
+  .disclosure {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows 180ms ease-out;
+  }
+
+  .disclosure[inert] {
+    grid-template-rows: 0fr;
+  }
+}
+
+input:focus-visible,
+textarea:not(.composer-input):focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--cal-exercise);
+  outline-offset: 2px;
+}
+
+/* The host page supplies legacy utility colors on body. */
+html body[class] {
+  background: var(--cal-canvas);
+  color: var(--cal-ink);
+}
+
+@media (max-width: 767px) {
+  input:not([type="checkbox"], [type="range"], [type="file"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  button[aria-label]:has(> svg:only-child) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
 }

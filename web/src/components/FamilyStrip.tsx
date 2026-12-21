@@ -28,53 +28,40 @@ export function FamilyStrip({ members, onCheer }: FamilyStripProps) {
   }
 
   return (
-    <section className="rounded-xl border border-[var(--cal-border)] bg-[var(--cal-surface)] p-3.5 sm:p-4">
+    <section className="surface p-3.5 sm:p-4">
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--cal-ink-secondary)]">
           <HeartHandshake className="h-3.5 w-3.5 text-[var(--cal-ink-muted)]" />
-          <span>家庭今日同步</span>
+          <span>家庭</span>
         </div>
         {me && me.cheers_received > 0 && (
-          <span className="rounded border border-[var(--cal-border)] bg-[var(--cal-surface-muted)] px-2 py-0.5 text-[11px] text-[var(--cal-ink-secondary)] tabular-nums">
-            收到伴侣加油 ×{me.cheers_received}
+          <span className="rounded-full bg-[var(--cal-surface-muted)] px-2 py-0.5 text-xs text-[var(--cal-ink-secondary)] tabular-nums">
+            收到加油 ×{me.cheers_received}
           </span>
         )}
       </div>
 
-      <div className="space-y-3">
+      <div className="divide-y divide-[var(--cal-border)]">
         {partners.map((partner) => {
           const target = partner.target_kcal ?? 0;
-          const effectiveBudget = Math.max(
-            1,
-            (target > 0 ? target : 1800) + partner.exercise_kcal,
-          );
-          const pct = Math.min(
-            100,
-            Math.max(0, (partner.consumed_kcal / effectiveBudget) * 100),
-          );
-          const isOver =
-            target > 0 &&
-            partner.consumed_kcal > target + partner.exercise_kcal;
+          const effectiveBudget = Math.max(1, (target > 0 ? target : 1800) + partner.exercise_kcal);
+          const pct = Math.min(100, Math.max(0, (partner.consumed_kcal / effectiveBudget) * 100));
+          const isOver = target > 0 && partner.consumed_kcal > target + partner.exercise_kcal;
 
           return (
-            <div
-              key={partner.user_id}
-              className="rounded-lg border border-[var(--cal-border)] bg-[var(--cal-surface-muted)]/45 px-3 py-2.5"
-            >
+            <div key={partner.user_id} className="py-3 last:pb-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-medium text-[var(--cal-ink)]">
-                    {partner.display_name}
-                  </span>
+                  <span className="font-medium text-[var(--cal-ink)]">{partner.display_name}</span>
 
                   {partner.streak_days > 0 && (
-                    <span className="rounded bg-[var(--cal-surface)] px-1.5 py-0.5 text-[11px] text-[var(--cal-ink-secondary)] tabular-nums">
+                    <span className="rounded bg-[var(--cal-surface)] px-1.5 py-0.5 text-xs text-[var(--cal-ink-secondary)] tabular-nums">
                       连续 {partner.streak_days} 天
                     </span>
                   )}
 
                   {partner.weight_kg !== null ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-[var(--cal-ok)] tabular-nums">
+                    <span className="inline-flex items-center gap-1 text-xs text-[var(--cal-ok)] tabular-nums">
                       <Check className="h-3 w-3" />
                       {formatWeight(partner.weight_kg)} kg
                       {partner.weight_delta_7d !== null && (
@@ -84,26 +71,20 @@ export function FamilyStrip({ members, onCheer }: FamilyStripProps) {
                       )}
                     </span>
                   ) : partner.weight_logged ? (
-                    <span className="inline-flex items-center gap-0.5 text-[11px] text-[var(--cal-ok)]">
+                    <span className="inline-flex items-center gap-0.5 text-xs text-[var(--cal-ok)]">
                       <Check className="h-3 w-3" />
                       已称重
                     </span>
                   ) : (
-                    <span className="text-[11px] text-[var(--cal-ink-muted)]">
-                      未称重
-                    </span>
+                    <span className="text-xs text-[var(--cal-ink-muted)]">未称重</span>
                   )}
                 </div>
 
                 <button
                   type="button"
-                  disabled={partner.cheered_by_me || sendingUserId === partner.user_id}
+                  disabled={partner.cheered_by_me || sendingUserId !== null}
                   onClick={() => void handleCheer(partner.user_id)}
-                  className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
-                    partner.cheered_by_me
-                      ? "border-[var(--cal-border)] bg-[var(--cal-surface)] text-[var(--cal-ink-muted)]"
-                      : "border-[var(--cal-border)] bg-[var(--cal-surface)] text-[var(--cal-ink)] hover:bg-[var(--cal-surface-muted)]"
-                  }`}
+                  className="min-h-9 shrink-0 rounded-full bg-[var(--cal-surface-muted)] px-4 text-sm font-medium"
                 >
                   {partner.cheered_by_me
                     ? "已加油"
@@ -124,7 +105,7 @@ export function FamilyStrip({ members, onCheer }: FamilyStripProps) {
                 />
               </div>
 
-              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--cal-ink-secondary)] tabular-nums">
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--cal-ink-secondary)] tabular-nums">
                 <span>
                   摄入{" "}
                   <strong className="font-medium text-[var(--cal-ink)]">
