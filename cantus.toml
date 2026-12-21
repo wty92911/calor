@@ -1,0 +1,174 @@
+# Calor 工程真值清单（Cantus Schema v1）
+#
+# 一份文件统一声明三件事：
+#   1. 活契约树与精确路径绑定（只存读代码推不出的不变量、边界与非显然取舍）
+#   2. 模块依赖拓扑与符号导入作用域门禁（静态校验，CI 锁边）
+#   3. 机器可跑验收判据（Verifier）与工程偏好入口
+
+version = 1
+
+[project]
+name = "calor"
+description = "极简双人/家庭个人健康与减脂量化工具：Rust 单二进制 + SQLite WAL + 低饱和灰黑白多端 PWA，支持任意反向代理或隧道自托管。"
+taste_file = ".cantus/taste.md"
+watch_roots = ["crates/", "web/src/"]
+max_doc_lines = 250
+max_code_block_lines = 40
+
+# ---------------------------------------------------------------------------
+# 一、父子活契约树与精确路径绑定
+# ---------------------------------------------------------------------------
+[[contract]]
+id = "CALOR-00"
+path = "docs/00-architecture.md"
+paths = [
+  "cantus.toml",
+  "Cargo.toml",
+  "docs/api-contract.md",
+]
+summary = "Calor 是面向家庭自托管的单二进制减脂量化系统（Rust Workspace + SQLite WAL + 灰黑白低饱和多端 PWA），支持多端独立登录态与极简家庭监督联动。"
+invariants = [
+  "所有 Rust crate 生产代码禁止 unwrap/expect/panic，错误统一使用 thiserror 或结构化错误返回。",
+  "数据层按 user_id 严格隔离个人记录，家庭联动仅暴露显式授权的只读聚合摘要。",
+  "无 AI API Key 或上游额度耗尽时，本地内置食物库、个人常吃菜/套餐、体重与运动记录必须 100% 正常工作。",
+  "模块拓扑严格单向无环，禁止跨层越界导入，所有变更必须通过 cantus check --strict。",
+]
+
+[[contract]]
+id = "CALOR-01"
+parent = "CALOR-00"
+path = "docs/01-core-domain.md"
+paths = [
+  "crates/cal-core/",
+]
+summary = "纯内存领域核：BMR/TDEE/热量缺口安全护栏、7 日 EWMA 体重平滑、14 天 Adaptive TDEE 反推、内置高频中餐库与 METs 运动估算。"
+invariants = [
+  "cal-core 强制 `#![forbid(unsafe_code)]`，保持零网络、零数据库、零文件系统、零异步运行时依赖。",
+  "每日推荐热量永远不低于安全下限（max(BMR, 女性 1200 / 男性 1400)），Adaptive TDEE 单次调整幅度上限 ±150 kcal。",
+  "AI 菜品估算总热量一律由 cal-core 按 estimated_grams * per_100g / 100.0 确定性重算，确保前端滑块微调与落库一致。",
+]
+
+[[contract]]
+id = "CALOR-02"
+parent = "CALOR-00"
+depends_on = ["CALOR-01"]
+path = "docs/02-storage.md"
+paths = [
+  "crates/cal-store/",
+]
+summary = "SQLite WAL 持久化与本地压缩图片存储：管理家庭用户、多设备 Session、个人档案、体重/饮食/常吃菜/套餐/运动/家庭加油账本及在线热备份。"
+invariants = [
+  "cal-store 独占 rusqlite（WAL + foreign_keys + busy_timeout=5000），禁止其他 crate 直接操作 SQLite。",
+  "所有个人数据读写必须显式绑定 user_id 条件，防止越权读取或修改家庭其他成员记录。",
+  "本地图片仅允许安全白名单文件名存放在 data_dir/photos/<user_id>/ 下，严禁路径穿越。",
+]
+
+[[contract]]
+id = "CALOR-03"
+parent = "CALOR-00"
+depends_on = ["CALOR-01"]
+path = "docs/03-ai-vision.md"
+paths = [
+  "crates/cal-ai/",
+]
+summary = "OpenAI 兼容视觉识图、文字饮食解析、提示词二次微调与运动估算适配层（支持自定义 Base URL / API Key / Model）。"
+invariants = [
+  "cal-ai 独占 reqwest，任何 API 失败（未配置、401、429、超时、格式异常）都返回结构化 AiError 以便无缝降级。",
+  "不硬编码已废弃模型，所有模型名与接口地址均由配置/环境变量驱动，支持标准 OpenAI 兼容协议。",
+]
+
+[[contract]]
+id = "CALOR-04"
+parent = "CALOR-00"
+depends_on = ["CALOR-01", "CALOR-02", "CALOR-03"]
+path = "docs/04-server-api.md"
+paths = [
+  "crates/cal-server/",
+]
+summary = "Axum HTTP 服务、Argon2id 密码哈希、30 天多端 HttpOnly Cookie 鉴权、静态 PWA 产物内嵌与 CLI 备份子命令。"
+invariants = [
+  "除 /api/v1/healthz 与认证/初始化端点外，所有 /api/v1/* 路由必须通过 Session 鉴权中间件。",
+  "Cookie 强制 HttpOnly + SameSite=Lax，在 HTTPS（含 Cloudflare Tunnel X-Forwarded-Proto: https）下自动启用 Secure。",
+  "不向日志或 API 响应泄露用户密码哈希、Session 明文令牌或 OpenAI API Key 完整明文。",
+]
+
+[[contract]]
+id = "CALOR-05"
+parent = "CALOR-00"
+depends_on = ["CALOR-04"]
+path = "docs/05-web-pwa.md"
+paths = [
+  "web/src/",
+]
+summary = "低饱和度灰黑白冷静风多端 PWA（React + TypeScript + Tailwind v4）：手机端 3 秒极速打卡 + 拍照压图微调 + 食堂常吃套餐复用 + 桌面端趋势看板 + 家庭进度条。"
+invariants = [
+  "视觉风格严格遵守低饱和灰黑白/冷灰体系，禁用高饱和暖红/橙/亮绿等刺激食欲色彩，所有数字启用 tabular-nums。",
+  "前端所有网络调用仅允许收敛在 web/src/api/，页面与组件禁止直接散落外部 HTTP 客户端。",
+  "图片上传前必须在浏览器端 Canvas 压缩（长边 ≤ 1024px，JPEG 0.8），保障移动网络速度与 API 成本。",
+]
+
+# ---------------------------------------------------------------------------
+# 二、模块依赖拓扑（严格单向无环，Cargo metadata 静态锁边）
+# ---------------------------------------------------------------------------
+[[module]]
+name = "cal-core"
+path = "crates/cal-core/"
+role = "domain"
+allow_deps = []
+
+[[module]]
+name = "cal-store"
+path = "crates/cal-store/"
+role = "storage"
+allow_deps = ["cal-core"]
+
+[[module]]
+name = "cal-ai"
+path = "crates/cal-ai/"
+role = "adapter"
+allow_deps = ["cal-core"]
+
+[[module]]
+name = "cal-server"
+path = "crates/cal-server/"
+role = "app"
+allow_deps = ["cal-core", "cal-store", "cal-ai"]
+
+# ---------------------------------------------------------------------------
+# 三、符号与包级导入隔离门禁
+# ---------------------------------------------------------------------------
+[[import_rule]]
+name = "sqlite-only-in-store"
+symbols = ["rusqlite"]
+allowed_paths = ["crates/cal-store/"]
+reason = "SQLite 持久化仅允许出现在 cal-store，禁止领域核、AI 适配层或 HTTP 层直接耦合数据库驱动。"
+
+[[import_rule]]
+name = "reqwest-only-in-ai"
+symbols = ["reqwest"]
+allowed_paths = ["crates/cal-ai/"]
+reason = "外发 HTTP 客户端仅允许出现在 cal-ai，确保领域核与存储层保持零外网调用。"
+
+[[import_rule]]
+name = "no-async-runtime-in-core"
+symbols = ["tokio", "axum", "hyper"]
+allowed_paths = ["crates/cal-ai/", "crates/cal-server/"]
+reason = "cal-core 与 cal-store 保持同步纯逻辑/本地存储，不引入异步运行时耦合。"
+
+# ---------------------------------------------------------------------------
+# 四、机器可跑验收判据（Verifier）
+# ---------------------------------------------------------------------------
+[[verifier]]
+id = "rust-gates"
+cmd = "cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"
+required = true
+
+[[verifier]]
+id = "web-gates"
+cmd = "cd web && pnpm typecheck && pnpm build"
+required = true
+
+[[verifier]]
+id = "cantus-check"
+cmd = "cantus check --strict"
+required = true

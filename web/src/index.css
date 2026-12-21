@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --cal-canvas: #f6f7f8;
+    --cal-surface: #ffffff;
+    --cal-surface-muted: #eff1f3;
+    --cal-border: #e5e7eb;
+    --cal-ink: #111315;
+    --cal-ink-secondary: #5c6470;
+    --cal-ink-muted: #8d96a3;
+    --cal-accent: #1f2937;
+    --cal-ok: #4a6b5d;
+    --cal-warn: #7c6f5b;
+    --cal-over: #8b5a5a;
+    --cal-exercise: #4e6275;
+  }
+
+  .dark {
+    --cal-canvas: #0e1012;
+    --cal-surface: #16191d;
+    --cal-surface-muted: #1e2228;
+    --cal-border: #262b31;
+    --cal-ink: #e6e9ec;
+    --cal-ink-secondary: #9aa3ae;
+    --cal-ink-muted: #67707c;
+    --cal-accent: #e6e9ec;
+    --cal-ok: #6f9484;
+    --cal-warn: #a69882;
+    --cal-over: #b37d7d;
+    --cal-exercise: #7a93aa;
+  }
+
+  html {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    background-color: var(--cal-canvas);
+    color: var(--cal-ink);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: var(--cal-canvas);
+    color: var(--cal-ink);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  input[type="range"].cal-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--cal-border);
+    outline: none;
+  }
+
+  input[type="range"].cal-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 9999px;
+    background: var(--cal-ink);
+    border: 2px solid var(--cal-surface);
+    box-shadow: 0 0 0 1px var(--cal-border);
+    cursor: pointer;
+  }
+
+  input[type="range"].cal-slider::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 9999px;
+    background: var(--cal-ink);
+    border: 2px solid var(--cal-surface);
+    box-shadow: 0 0 0 1px var(--cal-border);
+    cursor: pointer;
+  }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}

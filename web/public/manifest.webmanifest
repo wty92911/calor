@@ -1,0 +1,17 @@
+{
+  "name": "Calor · 个人减脂量化",
+  "short_name": "Calor",
+  "description": "极简、冷静、低饱和的家庭个人饮食与减脂量化工具",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F7F8",
+  "theme_color": "#111315",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
