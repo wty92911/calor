@@ -29,6 +29,7 @@ const MAX_BODY_BYTES: usize = MAX_PHOTO_BYTES + 1024 * 1024;
 
 pub fn router(state: AppState) -> Router {
     let public = Router::new()
+        .route("/robots.txt", get(robots_txt))
         .route("/api/v1/healthz", get(healthz))
         .route("/api/v1/auth/status", get(auth::status))
         .route("/api/v1/auth/setup", post(auth::setup))
@@ -122,6 +123,25 @@ async fn healthz() -> Json<HealthzResponse> {
         ok: true,
         version: env!("CARGO_PKG_VERSION"),
     })
+}
+
+async fn robots_txt() -> (
+    [(axum::http::header::HeaderName, &'static str); 2],
+    &'static str,
+) {
+    (
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "text/plain; charset=utf-8",
+            ),
+            (
+                axum::http::header::HeaderName::from_static("x-robots-tag"),
+                "noindex, nofollow, noarchive",
+            ),
+        ],
+        "User-agent: *\nDisallow: /\n",
+    )
 }
 
 async fn method_not_allowed() -> ApiError {

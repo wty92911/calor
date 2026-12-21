@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use cal_server::{AppState, EnvAiDefaults, StaticFiles, router, seed_demo_if_empty};
+use cal_server::{
+    AppState, AuthRateLimiter, EnvAiDefaults, StaticFiles, router, seed_demo_if_empty,
+};
 use cal_store::Store;
 use clap::builder::BoolishValueParser;
 use clap::{Parser, Subcommand};
@@ -120,6 +122,7 @@ fn serve(
         env_ai: Arc::new(EnvAiDefaults::from_env()),
         static_files: Arc::new(static_files),
         password_params: argon2::Params::default(),
+        auth_limiter: Arc::new(AuthRateLimiter::new()),
     };
     let runtime = tokio::runtime::Runtime::new().map_err(|e| format!("无法启动运行时：{e}"))?;
     runtime.block_on(async move {

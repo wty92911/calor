@@ -1169,11 +1169,35 @@ export function FoodLogPage({
                             }
                             className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1.5 py-0.5 text-sm font-medium text-[var(--cal-ink)] hover:border-[var(--cal-border)] focus:border-[var(--cal-ink-secondary)] focus:bg-[var(--cal-surface)] focus:outline-none"
                           />
-                          {dish.confidence && (
-                            <span className="shrink-0 rounded bg-[var(--cal-surface)] px-1.5 py-0.5 text-[10px] text-[var(--cal-ink-muted)]">
-                              {dish.confidence}
-                            </span>
-                          )}
+                          {dish.confidence && (() => {
+                            const key = dish.confidence.toLowerCase();
+                            const badge =
+                              key === "high"
+                                ? {
+                                    label: "估算较准",
+                                    tip: "AI 对该菜品与克重的估算把握较高",
+                                    cls: "border-[var(--cal-ok)]/30 text-[var(--cal-ok)]",
+                                  }
+                                : key === "low"
+                                  ? {
+                                      label: "估值偏粗",
+                                      tip: "份量或配料较难看清，建议拖动滑块微调或补一句说明",
+                                      cls: "border-[var(--cal-over)]/35 text-[var(--cal-over)]",
+                                    }
+                                  : {
+                                      label: "估值中等",
+                                      tip: "估算把握中等，建议核对克重与油量",
+                                      cls: "border-[var(--cal-border)] text-[var(--cal-ink-secondary)]",
+                                    };
+                            return (
+                              <span
+                                title={badge.tip}
+                                className={`shrink-0 rounded border bg-[var(--cal-surface)] px-1.5 py-0.5 text-[10px] ${badge.cls}`}
+                              >
+                                {badge.label}
+                              </span>
+                            );
+                          })()}
                         </div>
 
                         <div className="flex items-center gap-1.5">

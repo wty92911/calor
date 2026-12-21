@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
+use crate::rate_limit::AuthRateLimiter;
 use crate::state::{AppState, EnvAiDefaults, StaticFiles};
 
 const JPEG_BYTES: &[u8] = &[
@@ -109,6 +110,7 @@ fn build(env_ai: EnvAiDefaults, secure_cookie: bool, embedded: bool) -> TestApp 
             StaticFiles::Dir(static_dir)
         }),
         password_params: fast_password_params(),
+        auth_limiter: Arc::new(AuthRateLimiter::new()),
     };
     TestApp {
         app: crate::router(state),
@@ -1734,4 +1736,66 @@ async fn embedded_bundle_serves_index_when_built() {
     t.call("GET", "/api/v1/unknown", None, None)
         .await
         .assert_error(StatusCode::NOT_FOUND, "not_found");
+}
+
+#[tokio::test]
+async fn robots_txt_and_noindex_headers() {
+    let t = build(EnvAiDefaults::default(), false, false);
+    let robots = t.call("GET", "/robots.txt", None, None).await;
+    assert_eq!(robots.status, StatusCode::OK);
+    assert!(robots.text().contains("Disallow: /"));
+    assert_eq!(
+        robots.header(header::HeaderName::from_static("x-robots-tag")),
+        "noindex, nofollow, noarchive"
+    );
+
+    let index = t.call("GET", "/", None, None).await;
+    assert_eq!(index.status, StatusCode::OK);
+    assert_eq!(
+        index.header(header::HeaderName::from_static("x-robots-tag")),
+        "noindex, nofollow, noarchive"
+    );
+}
+
+#[tokio::test]
+async fn login_rate_limiter_blocks_brute_force() {
+    let t = build(EnvAiDefaults::default(), false, false);
+    let _ = t
+        .call(
+            "POST",
+            "/api/v1/auth/setup",
+            None,
+            Some(json!({
+                "username": "alice",
+                "display_name": "Alice",
+                "password": "password123"
+            })),
+        )
+        .await;
+
+    for _ in 0..10 {
+        t.call(
+            "POST",
+            "/api/v1/auth/login",
+            None,
+            Some(json!({
+                "username": "alice",
+                "password": "wrong-password"
+            })),
+        )
+        .await
+        .assert_error(StatusCode::UNAUTHORIZED, "invalid_credentials");
+    }
+
+    t.call(
+        "POST",
+        "/api/v1/auth/login",
+        None,
+        Some(json!({
+            "username": "alice",
+            "password": "password123"
+        })),
+    )
+    .await
+    .assert_error(StatusCode::TOO_MANY_REQUESTS, "too_many_requests");
 }

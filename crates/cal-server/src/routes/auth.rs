@@ -14,6 +14,7 @@ use crate::auth::{
     validate_password, verify_password,
 };
 use crate::error::{ApiError, ApiJson, ApiPath};
+use crate::rate_limit::client_ip_key;
 use crate::state::AppState;
 
 #[derive(Serialize)]
@@ -138,6 +139,15 @@ pub async fn login(
     headers: HeaderMap,
     ApiJson(req): ApiJson<LoginRequest>,
 ) -> Result<Response, ApiError> {
+    let ip_key = format!("login:ip:{}", client_ip_key(&headers));
+    let user_key = format!("login:user:{}", req.username.trim().to_ascii_lowercase());
+    if state.auth_limiter.is_limited(&ip_key) || state.auth_limiter.is_limited(&user_key) {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_requests",
+            "登录失败次数过多，请 15 分钟后再试",
+        ));
+    }
     let invalid = || {
         ApiError::new(
             StatusCode::UNAUTHORIZED,
@@ -145,13 +155,21 @@ pub async fn login(
             "用户名或密码错误",
         )
     };
-    let found = state
+    let Some(found) = state
         .store
         .get_user_with_password_by_username(req.username.trim())?
-        .ok_or_else(invalid)?;
+    else {
+        state.auth_limiter.record_failure(&ip_key);
+        state.auth_limiter.record_failure(&user_key);
+        return Err(invalid());
+    };
     if !verify_password(req.password, found.password_hash).await? {
+        state.auth_limiter.record_failure(&ip_key);
+        state.auth_limiter.record_failure(&user_key);
         return Err(invalid());
     }
+    state.auth_limiter.clear(&ip_key);
+    state.auth_limiter.clear(&user_key);
     logged_in(&state, &headers, found.user, req.device_label.as_deref())
 }
 
@@ -160,6 +178,14 @@ pub async fn register(
     headers: HeaderMap,
     ApiJson(req): ApiJson<RegisterRequest>,
 ) -> Result<Response, ApiError> {
+    let ip_key = format!("register:ip:{}", client_ip_key(&headers));
+    if state.auth_limiter.is_limited(&ip_key) {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_requests",
+            "邀请码尝试次数过多，请 15 分钟后再试",
+        ));
+    }
     let account = new_user(
         &state,
         req.username,
@@ -168,9 +194,14 @@ pub async fn register(
         UserRole::Member,
     )
     .await?;
-    let user = state
-        .store
-        .consume_invite_code(&req.invite_code, &account)?;
+    let user = match state.store.consume_invite_code(&req.invite_code, &account) {
+        Ok(user) => user,
+        Err(err) => {
+            state.auth_limiter.record_failure(&ip_key);
+            return Err(err.into());
+        }
+    };
+    state.auth_limiter.clear(&ip_key);
     seed_starter_templates(&state.store, &user.id);
     logged_in(&state, &headers, user, req.device_label.as_deref())
 }

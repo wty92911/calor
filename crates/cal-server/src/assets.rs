@@ -88,6 +88,10 @@ fn file_response(rel: &str, bytes: Cow<'static, [u8]>) -> Response {
         [
             (header::CONTENT_TYPE, mime.essence_str().to_string()),
             (header::CACHE_CONTROL, cache.to_string()),
+            (
+                header::HeaderName::from_static("x-robots-tag"),
+                "noindex, nofollow, noarchive".to_string(),
+            ),
         ],
         Body::from(bytes),
     )

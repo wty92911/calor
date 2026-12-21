@@ -6,10 +6,12 @@ mod assets;
 mod auth;
 pub mod demo;
 mod error;
+pub mod rate_limit;
 mod routes;
 mod state;
 
 pub use demo::seed_demo_if_empty;
+pub use rate_limit::AuthRateLimiter;
 pub use routes::router;
 pub use state::{AppState, EnvAiDefaults, StaticFiles};
 

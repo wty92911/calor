@@ -8,6 +8,7 @@ use cal_store::Store;
 use serde::Serialize;
 
 use crate::error::ApiError;
+use crate::rate_limit::AuthRateLimiter;
 
 /// Where the PWA bundle is served from.
 #[derive(Debug, Clone)]
@@ -79,6 +80,8 @@ pub struct AppState {
     pub static_files: Arc<StaticFiles>,
     /// Argon2id cost parameters for newly hashed passwords.
     pub password_params: argon2::Params,
+    /// Sliding-window limiter guarding public login and invite-redemption routes.
+    pub auth_limiter: Arc<AuthRateLimiter>,
 }
 
 impl AppState {

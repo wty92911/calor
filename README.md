@@ -1,58 +1,134 @@
+<div align="center">
+
+<img src="assets/logo.svg" alt="Calor logo" width="84" height="84" />
+
 # Calor
 
-**冷静、克制、零广告的双人/家庭个人减脂与热量量化工具。**  
-单二进制 Rust 服务端（Axum + SQLite WAL + 内嵌 React/TS PWA），开箱即用，支持任意家用主机或 VPS 自托管。
+**Calm, self-hosted calorie & weight-loss telemetry for two.**  
+Single Rust binary + SQLite WAL + low-saturation monochrome PWA — zero ads, zero clutter, works with or without AI.
 
-## 核心特性
+[![Stack: Rust + React PWA](https://img.shields.io/badge/stack-Rust%20%2B%20React%20PWA-1F2937)](https://github.com/wty92911/calor)
+[![Storage: SQLite WAL](https://img.shields.io/badge/storage-SQLite%20WAL-4A6B5D)](https://github.com/wty92911/calor)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4E6275)](LICENSE-MIT)
+[![CI](https://github.com/wty92911/calor/actions/workflows/ci.yml/badge.svg)](https://github.com/wty92911/calor/actions/workflows/ci.yml)
 
-- **极速饮食记录（三级渐进流）**
-  - **常吃与固定套餐**：一键记录固定早餐或食堂套餐，支持 `0.5x / 0.75x / 1x / 1.5x` 份量倍率。
-  - **拍照一键识图 + 提示词微调**：浏览器端自动压缩图片（长边 ≤ 1024px），通过 OpenAI 兼容视觉接口（默认推荐 `gpt-6.1-terra`，支持自定义任意兼容模型）逐道拆解克重与营养素，支持滑块调克重、一句文字二次重估，并一键存为常吃菜或套餐。
-  - **无 API 优雅退化**：内置 220+ 条高频中餐/食堂菜/水果本地库（支持中文与拼音检索），未配 Key 或额度用尽时核心记账与量化分析 100% 正常工作。
-- **体重平滑与 14 天 Adaptive TDEE 闭环**
-  - 7 日日期间隔加权 EWMA 平滑曲线，屏蔽单日水分波动；
-  - 记录满 14 天后结合 Theil-Sen 稳健斜率反推真实代谢消耗（Adaptive TDEE），配合 Mifflin-St Jeor 安全护栏给出客观每日预算与预计达标日期。
-- **运动记录**：直接手录（如读取手表运动大卡）、40 项内置 METs 运动按最新体重自动换算、或自然语言 AI 估算。
-- **多端家庭极简联动**：Argon2id + 30 天 HttpOnly Cookie 多设备同时在线；数据按 `user_id` 严格隔离，首页提供克制的伴侣今日进度条（默认隐藏体重原值，可自主开关）与轻「加油」。
-- **冷静低饱和灰黑白 UI**：去食欲化冷灰石板配色 + `tabular-nums` 等宽数字，支持亮/暗模式切换与移动端 PWA 添加到主屏幕。
+</div>
+
+> **Why "Calor"?**  
+> Latin for *heat* — the root of *calorie*. Built to feel like a Braun scale rather than a food-delivery app: desaturated slate, charcoal, and alabaster surfaces that calm appetite cues and turn eating into objective, actionable numbers.
 
 ---
 
-## 快速体验（含 18 天演示数据）
+## Why Calor?
+
+Mainstream diet apps bury simple daily logging beneath subscriptions, ad pop-ups, social feeds, and high-saturation food imagery. And most self-hosted trackers stop at logging without telling you whether your calorie target matches how your body is actually responding.
+
+**Calor** focuses on three things that actually move the needle:
+
+- **Three-tier zero-friction meal logging**:
+  1. **1-tap Favorites & Combo Templates** — log fixed breakfasts or regular canteen sets in one tap (`0.5x / 0.75x / 1x / 1.5x` portions, zero API calls).
+  2. **Photo & Text AI Vision with Refinement** — compresses photos client-side (`≤ 1024px` JPEG), breaks dishes down into grams and per-100g macros via any OpenAI-compatible model (defaults to `gpt-6.1-terra`), lets you scrub gram sliders or refine with a one-line prompt (*"ate half the rice, oily canteen greens"*), and saves dishes straight to your personal library.
+  3. **100% Offline-Capable Fallback** — bundles 220+ everyday Chinese & canteen foods (with Chinese + pinyin fuzzy search) and 40 MET exercise presets. If your API key is unset or quota runs out, every core workflow stays unaffected.
+- **Closed-loop Weight & Adaptive TDEE Feedback**:
+  - **Date-gap-aware 7-day EWMA** smooths daily water-weight noise into a readable trend.
+  - **14-day Adaptive TDEE** uses a robust **Theil-Sen median slope** over trailing weigh-ins and intake logs to back-solve your real maintenance expenditure, paired with Mifflin-St Jeor safety floors (never drops below BMR).
+- **Household-first Multi-Device Sync**:
+  - Argon2id authentication + 30-day `HttpOnly` multi-device session cookies.
+  - Strict `user_id` isolation across every record, paired with a quiet, opt-in **Household Strip** showing your partner's daily progress, streak, and subtle 1-tap cheer (exact weight values stay hidden by default).
+
+---
+
+## Quick Start
+
+### Option A · Instant Local Demo (18-Day Pre-Seeded Household Data)
+
+Preview every chart, the 7-day EWMA curve, active 14-day Adaptive TDEE, canteen templates, and household strip immediately:
 
 ```bash
-# 构建前端并编译 Release 单二进制，使用内置演示数据在 16840 端口启动
+git clone https://github.com/wty92911/calor.git
+cd calor
 make demo
 ```
 
-浏览器打开 `http://127.0.0.1:16840`，使用演示账号 `alex` / `demo1234`（或伴侣账号 `lin` / `demo1234`）即可立即查看 18 天体重趋势、Adaptive TDEE 反推、常吃食堂套餐与家庭进度联动。
+Open `http://127.0.0.1:16840` and sign in with demo account `alex` / `demo1234` (or partner `lin` / `demo1234`). Demo data lives in `/tmp/calor-demo` and never touches your real data directory.
 
----
+### Option B · Build & Self-Host Single Binary
 
-## 正式自托管启动
+Requires **Rust 1.85+**, **Node 22+**, and **pnpm**.
 
 ```bash
-# 1. 构建前端与单二进制
 make release
-
-# 2. 启动服务（默认监听 127.0.0.1:16840，数据存于 ~/.local/share/calor）
 ./target/release/calor serve
-
-# 在线热备 SQLite（不中断运行中服务）
-./target/release/calor backup --output ./calor-backup.db
 ```
 
-外网访问推荐在前面挂一层反向代理或隧道（如 Cloudflare Tunnel、Tailscale Serve 或 Caddy）提供 HTTPS；当存在 `X-Forwarded-Proto: https` 或设置 `CALOR_SECURE_COOKIE=true` 时，会话 Cookie 会自动启用 `Secure`。
+- Listens on `127.0.0.1:16840` by default (`--listen` / `CALOR_LISTEN`).
+- Stores one SQLite WAL database + compressed meal photos in `~/.local/share/calor` (`--data-dir` / `CALOR_DATA_DIR`).
+- First visit opens a one-time **Household Setup** screen; after the admin account is created, open setup closes permanently and partners join via admin-created accounts or 24-hour single-use invite codes.
 
-### 配置 AI 视觉 API Key（两种方式任选其一）
+### Configuring AI Vision (Optional)
 
-1. **网页端配置（推荐）**：登录后进入 **设置 → AI 配置（家庭共享）**，填入 `Base URL`、`Model`（默认 `gpt-6.1-terra`，也可一键切 `gpt-6-luna` 等）与 `API Key`，保存后点击「测试连接」验证即可。密钥仅存本地 SQLite 且接口脱敏，家庭成员共享。
-2. **环境变量配置**：启动时传入 `CALOR_OPENAI_API_KEY`（可选 `CALOR_OPENAI_BASE_URL`、`CALOR_OPENAI_MODEL`）；若数据库已保存配置则以数据库为准。
+| Method | How | Notes |
+|---|---|---|
+| **Web UI** *(Recommended)* | **Settings → AI Config** → enter `Base URL`, `Model` (presets: `gpt-6.1-terra`, `gpt-6-luna`, `gpt-6.2-sol`), and `API Key` → **Test Connection** | Stored locally in SQLite; masked in API responses; shared by household members |
+| **Environment Variables** | `CALOR_OPENAI_API_KEY`, `CALOR_OPENAI_BASE_URL`, `CALOR_OPENAI_MODEL` | Used automatically when no database key is saved |
+
+### Operational Commands
+
+```bash
+calor serve [--listen 127.0.0.1:16840] [--data-dir ~/.local/share/calor] [--demo]
+calor backup --data-dir ~/.local/share/calor --output ./calor-backup.db   # non-blocking SQLite online backup
+```
+
+For remote mobile PWA access (HTTPS required by iOS Safari for Add-to-Home-Screen & camera), place Calor behind any HTTPS tunnel or reverse proxy (Cloudflare Tunnel, Tailscale Serve, or Caddy). Cookies automatically enable `Secure` when `X-Forwarded-Proto: https` or `CALOR_SECURE_COOKIE=true` is set.
 
 ---
 
-## 工程门禁（Cantus）
+## Architecture
+
+```text
+                ┌─────────────────────┐
+                │   cal-core (domain) │  Pure memory: BMR/TDEE, EWMA, Theil-Sen
+                │   allow_deps = []   │  Adaptive TDEE, 220+ foods, 40 METs
+                └──────────┬──────────┘
+           ┌───────────────┴───────────────┐
+           ▼                               ▼
+   ┌───────────────┐               ┌───────────────┐
+   │   cal-store   │               │    cal-ai     │
+   │  SQLite WAL   │               │ OpenAI Vision │
+   │  + Photo Dir  │               │ + Refine/Text │
+   └───────┬───────┘               └───────┬───────┘
+           └───────────────┬───────────────┘
+                           ▼
+                  ┌─────────────────┐    /api/v1 JSON    ┌─────────────┐
+                  │   cal-server    │ ◄───────────────── │  web/ (PWA) │
+                  │  Axum + Embed   │                    │ React + TS  │
+                  └─────────────────┘                    └─────────────┘
+```
+
+### Workspace Layout (Governed by [`cantus.toml`](cantus.toml))
+
+| Path | Role | Invariant |
+|---|---|---|
+| [`crates/cal-core`](crates/cal-core) | Nutrition math, 7d EWMA, 14d Adaptive TDEE, built-in food & MET catalogs | `#![forbid(unsafe_code)]`, zero network / IO / DB / async runtime |
+| [`crates/cal-store`](crates/cal-store) | SQLite WAL migrations, user-scoped repositories, photo store, online backup | Exclusive owner of `rusqlite`; strict `user_id` scoping & symlink-safe photo IO |
+| [`crates/cal-ai`](crates/cal-ai) | OpenAI-compatible vision, text food parsing, refinement, exercise estimator | Exclusive owner of `reqwest`; structured errors with graceful fallback |
+| [`crates/cal-server`](crates/cal-server) | Single `calor` binary (Axum REST API, Argon2id auth, rate limiter, embedded PWA) | Zero `unwrap`/`expect`/`panic`; 42/42 data routes behind session gate |
+| [`web/`](web) | Mobile-first PWA & desktop trend dashboard (React 19, TypeScript, Tailwind v4) | Low-saturation monochrome palette, `tabular-nums`, centralized `web/src/api/` |
+
+### Verification Gates
 
 ```bash
-make check
+make check   # web typecheck & build · cargo fmt --check · clippy -D warnings · cargo test · cantus check --strict
 ```
+
+---
+
+## Security & Privacy Notes
+
+- **Zero public data exposure**: Unauthenticated visitors only see the login page. Every data and photo endpoint enforces session authentication and per-user ownership checks.
+- **Brute-force & crawler protection**: Public login and invite-redemption endpoints enforce an in-memory sliding-window rate limiter (aware of `CF-Connecting-IP` / `X-Forwarded-For`), and all pages emit `X-Robots-Tag: noindex, nofollow, noarchive` plus a `Disallow: /` `robots.txt`.
+- **Local-first ownership**: All records and photos stay on your own host in one SQLite database and one `photos/` folder, exportable anytime as JSON or CSV.
+
+## License
+
+MIT — see [`LICENSE-MIT`](LICENSE-MIT).
