@@ -2,17 +2,15 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  Dumbbell,
   LineChart,
   Moon,
   Settings,
   Sun,
-  UtensilsCrossed,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getAuthStatus, UNAUTHORIZED_EVENT } from "./api/client";
 import type { MealType, UserSummary } from "./api/types";
-import { ActivityPage } from "./pages/ActivityPage";
+import { ExerciseLogPage } from "./pages/ExerciseLogPage";
 import { AuthPage } from "./pages/AuthPage";
 import { FoodLogPage } from "./pages/FoodLogPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -25,7 +23,7 @@ import {
   todayLocalIso,
 } from "./utils/format";
 
-type AppRoute = "today" | "food" | "activity" | "trends" | "settings";
+type AppRoute = "today" | "food" | "exercise" | "trends" | "settings";
 
 interface ToastItem {
   id: number;
@@ -58,6 +56,7 @@ export function App() {
   const [route, setRoute] = useState<AppRoute>("today");
   const [selectedDate, setSelectedDate] = useState<string>(() => todayLocalIso());
   const [foodMealType, setFoodMealType] = useState<MealType>(() => inferDefaultMealType());
+  const [exerciseAiConfigured, setExerciseAiConfigured] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
   // Subtle monochrome toast stack
@@ -122,18 +121,13 @@ export function App() {
     setRefreshKey((k) => k + 1);
   }, []);
 
-  function navigate(next: AppRoute) {
-    if (next === "food" && route !== "food") setFoodMealType(inferDefaultMealType());
-    setRoute(next);
-  }
-
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [route]);
 
-  const handleMealLogged = useCallback(() => {
+  const handleLogged = useCallback(() => {
     bumpRefresh();
-    setRoute("today");
+    setRoute((current) => (current === "food" || current === "exercise" ? "today" : current));
   }, [bumpRefresh]);
 
   if (bootstrapping) {
@@ -162,19 +156,19 @@ export function App() {
 
   const navItems = [
     { id: "today", label: "今日", icon: CalendarDays },
-    { id: "food", label: "记饮食", icon: UtensilsCrossed },
-    { id: "activity", label: "记录", icon: Dumbbell },
     { id: "trends", label: "趋势", icon: LineChart },
     { id: "settings", label: "设置", icon: Settings },
   ] as const;
-  const dated = route === "today" || route === "food" || route === "activity";
+  const logging = route === "food" || route === "exercise";
+  const activeTab = logging ? "today" : route;
   const today = todayLocalIso();
-  const title =
-    route === "activity"
-      ? "体重与运动"
-      : route === "today" && selectedDate !== today
-        ? "日记"
-        : navItems.find((item) => item.id === route)?.label;
+  const title = {
+    today: selectedDate === today ? "今日" : "日记",
+    food: "记饮食",
+    exercise: "记运动",
+    trends: "趋势",
+    settings: "设置",
+  }[route];
 
   return (
     <div className="min-h-screen bg-[var(--cal-canvas)] text-[var(--cal-ink)] md:flex">
@@ -193,13 +187,13 @@ export function App() {
           <nav className="mt-6 space-y-1" aria-label="主导航">
             {navItems.map((item) => {
               const Icon = item.icon;
-              const active = route === item.id;
+              const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   aria-current={active ? "page" : undefined}
-                  onClick={() => navigate(item.id)}
+                  onClick={() => setRoute(item.id)}
                   className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-3 text-sm font-medium transition-colors ${
                     active
                       ? "bg-[var(--cal-ink)] text-[var(--cal-surface)]"
@@ -235,21 +229,33 @@ export function App() {
       </aside>
 
       <main
-        className={`mx-auto min-w-0 w-full flex-1 px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-6 md:py-8 ${route === "food" || route === "settings" ? "max-w-3xl" : "max-w-6xl"}`}
+        className={`mx-auto min-w-0 w-full flex-1 px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-6 md:py-8 ${logging || route === "settings" ? "max-w-3xl" : "max-w-6xl"}`}
       >
+        {logging && (
+          <div className="mx-auto max-w-2xl">
+            <button
+              type="button"
+              onClick={() => setRoute("today")}
+              className="-ml-2 inline-flex min-h-11 items-center pr-3 text-base font-medium text-[var(--cal-exercise)]"
+            >
+              <ChevronLeft size={23} />
+              返回
+            </button>
+          </div>
+        )}
         <header
-          className={`mb-4 flex items-center justify-between gap-2 ${route === "food" || route === "settings" ? "mx-auto max-w-2xl" : ""}`}
+          className={`mb-4 flex items-center justify-between gap-2 ${logging || route === "settings" ? "mx-auto max-w-2xl" : ""}`}
         >
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-            {dated && (
+            {(route === "today" || logging) && (
               <p className="mt-0.5 text-[13px] text-[var(--cal-ink-secondary)]">
                 {formatDateWithWeekday(selectedDate).replace("今天 · ", "")}
               </p>
             )}
           </div>
           <div className="-mr-2 flex items-center">
-            {dated && (
+            {route === "today" && (
               <>
                 {selectedDate !== today && (
                   <button
@@ -283,7 +289,7 @@ export function App() {
                 type="button"
                 className="icon-button md:hidden"
                 aria-label="设置"
-                onClick={() => navigate("settings")}
+                onClick={() => setRoute("settings")}
               >
                 <Settings size={21} />
               </button>
@@ -298,7 +304,10 @@ export function App() {
               setFoodMealType(meal);
               setRoute("food");
             }}
-            onOpenActivity={() => setRoute("activity")}
+            onOpenExerciseLog={(configured) => {
+              setExerciseAiConfigured(configured);
+              setRoute("exercise");
+            }}
             onToast={pushToast}
             refreshKey={refreshKey}
           />
@@ -308,22 +317,22 @@ export function App() {
           <FoodLogPage
             selectedDate={selectedDate}
             initialMealType={foodMealType}
-            onMealLogged={handleMealLogged}
+            onMealLogged={handleLogged}
             onToast={pushToast}
           />
         )}
 
-        {route === "activity" && (
-          <ActivityPage
+        {route === "exercise" && (
+          <ExerciseLogPage
             selectedDate={selectedDate}
-            onDataChanged={bumpRefresh}
+            aiConfigured={exerciseAiConfigured}
+            onLogged={handleLogged}
             onToast={pushToast}
-            refreshKey={refreshKey}
           />
         )}
 
         {route === "trends" && (
-          <TrendsPage onProfileUpdated={bumpRefresh} onToast={pushToast} refreshKey={refreshKey} />
+          <TrendsPage onDataChanged={bumpRefresh} onToast={pushToast} refreshKey={refreshKey} />
         )}
 
         {route === "settings" && (
@@ -343,23 +352,23 @@ export function App() {
         )}
       </main>
 
-      {/* Mobile Fixed 4-Tab Bottom Bar (< 768px) */}
+      {/* Mobile Bottom Bar (< 768px) */}
       <nav
         aria-label="底部导航"
         className="fixed inset-x-0 bottom-0 z-30 border-t-[0.5px] border-[var(--cal-border)] bg-[var(--cal-surface)]/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
       >
-        <div className="grid grid-cols-4">
+        <div className="grid grid-cols-2">
           {navItems
             .filter((item) => item.id !== "settings")
             .map((item) => {
               const Icon = item.icon;
-              const active = route === item.id;
+              const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   aria-current={active ? "page" : undefined}
-                  onClick={() => navigate(item.id)}
+                  onClick={() => setRoute(item.id)}
                   className={`flex min-h-14 flex-col items-center justify-center gap-1 py-2 text-[11px] font-medium transition-colors ${
                     active ? "text-[var(--cal-ink)]" : "text-[var(--cal-ink-muted)]"
                   }`}

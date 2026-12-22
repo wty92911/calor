@@ -13,7 +13,6 @@ import type {
   CreateMealRequest,
   CreateTemplateRequest,
   ExerciseLog,
-  ExercisePreset,
   FamilyCheerRequest,
   FamilyInviteResponse,
   FamilyMemberInfo,
@@ -544,16 +543,6 @@ export function deleteWeight(id: string): Promise<void> {
   return request<void>(`/api/v1/weights/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
-}
-
-export function listExercises(date: string): Promise<ExerciseLog[]> {
-  return request<ExerciseLog[]>(
-    `/api/v1/exercises?date=${encodeURIComponent(date)}`,
-  );
-}
-
-export function listExercisePresets(): Promise<ExercisePreset[]> {
-  return request<ExercisePreset[]>("/api/v1/exercises/presets");
 }
 
 export function createExercise(payload: CreateExerciseRequest): Promise<ExerciseLog> {

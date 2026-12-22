@@ -14,7 +14,7 @@ export function FamilyStrip({ members, onCheer }: FamilyStripProps) {
   const me = members.find((m) => m.is_me);
   const partners = members.filter((m) => !m.is_me);
 
-  if (partners.length === 0 && (!me || me.cheers_received === 0)) {
+  if (partners.length === 0) {
     return null;
   }
 

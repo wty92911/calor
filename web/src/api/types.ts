@@ -206,13 +206,6 @@ export interface ExerciseLog {
   created_at: string;
 }
 
-export interface ExercisePreset {
-  id: string;
-  name: string;
-  category: string;
-  met: number;
-}
-
 export interface AnalyzedDish {
   name: string;
   estimated_grams: number;
@@ -480,10 +473,8 @@ export interface CreateExerciseRequest {
   date: string;
   name: string;
   duration_min: number;
-  kcal?: number;
-  met?: number;
-  source: ExerciseSource;
-  note?: string;
+  kcal: number;
+  source: "manual" | "ai_estimate";
 }
 
 export type AiConfigSource = "db" | "env" | "none";

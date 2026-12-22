@@ -1,6 +1,5 @@
 import type {
   ActivityLevel,
-  ExerciseSource,
   MealType,
   Nutrition,
 } from "../api/types";
@@ -26,13 +25,6 @@ export const ACTIVITY_LEVEL_LABELS: Record<ActivityLevel, string> = {
   light: "轻度活动 (1.375)",
   moderate: "中度运动 (1.55)",
   active: "高强度训练 (1.725)",
-};
-
-export const EXERCISE_SOURCE_LABELS: Record<ExerciseSource, string> = {
-  manual: "手动输入",
-  watch_manual: "手表读数",
-  met_formula: "METs 换算",
-  ai_estimate: "AI 估算",
 };
 
 function pad2(n: number): string {
@@ -137,13 +129,6 @@ export function sumNutrition(items: readonly Nutrition[]): Nutrition {
     carbs_g: carbs,
     fat_g: fat,
   };
-}
-
-export function estimateMetKcal(met: number, weightKg: number, durationMin: number): number {
-  const safeMet = Math.max(0, met);
-  const safeWeight = Math.max(30, weightKg);
-  const safeHours = Math.max(0, durationMin) / 60;
-  return round1(safeMet * safeWeight * safeHours);
 }
 
 export function formatKcal(v: number): string {
