@@ -170,7 +170,6 @@ export function FoodLogPage({
   const [dishes, setDishes] = useState<EditableDish[]>([]);
   const [refinementNote, setRefinementNote] = useState("");
   const [refining, setRefining] = useState(false);
-  const [mealNote, setMealNote] = useState("");
   const [submittingMeal, setSubmittingMeal] = useState(false);
 
   // Save current AI dishes as template
@@ -232,7 +231,11 @@ export function FoodLogPage({
       if (!result.analysis.dishes.length) onToast("未识别出食物，请补充描述");
     } catch (err) {
       if (isAiFallbackError(err)) {
-        setAiFallbackMessage("暂时无法分析，可用常吃或食物库记录");
+        setAiFallbackMessage(
+          err.code === "ai_network_error" || err.code === "ai_timeout"
+            ? "网络波动，请点分析重试"
+            : "暂时无法分析，可用常吃或食物库记录",
+        );
       } else {
         onToast(formatApiError(err, "分析失败"), "error");
       }
@@ -263,7 +266,11 @@ export function FoodLogPage({
       onToast("已更新估算");
     } catch (err) {
       if (isAiFallbackError(err)) {
-        setAiFallbackMessage("暂时无法重估");
+        setAiFallbackMessage(
+          err.code === "ai_network_error" || err.code === "ai_timeout"
+            ? "网络波动，请重试"
+            : "暂时无法重估",
+        );
       } else {
         onToast(formatApiError(err, "微调重估失败"), "error");
       }
@@ -348,7 +355,6 @@ export function FoodLogPage({
       await createMeal({
         date: selectedDate,
         meal_type: mealType,
-        note: mealNote.trim() || undefined,
         photo_path: uploadedPhotoPath,
         ai_prompt: analyzedPrompt || undefined,
         items,
@@ -378,7 +384,6 @@ export function FoodLogPage({
     try {
       await createTemplate({
         name: cleanName,
-        note: mealNote.trim() || undefined,
         items: validDishes.map((d) => ({
           name: d.name.trim(),
           grams: d.estimated_grams,
@@ -414,7 +419,6 @@ export function FoodLogPage({
   // New Template builder form
   const [showNewTemplateForm, setShowNewTemplateForm] = useState(false);
   const [newTplName, setNewTplName] = useState("");
-  const [newTplNote, setNewTplNote] = useState("");
   const [newTplItems, setNewTplItems] = useState<MealItemInput[]>([]);
   const [tplDraftName, setTplDraftName] = useState("");
   const [tplDraftGrams, setTplDraftGrams] = useState("150");
@@ -522,12 +526,10 @@ export function FoodLogPage({
     try {
       await createTemplate({
         name: newTplName.trim(),
-        note: newTplNote.trim() || undefined,
         items: newTplItems,
       });
       onToast(`已新建套餐「${newTplName.trim()}」`);
       setNewTplName("");
-      setNewTplNote("");
       setNewTplItems([]);
       setShowNewTemplateForm(false);
       await refreshTemplatesAndPersonal();
@@ -891,7 +893,7 @@ export function FoodLogPage({
             className="surface p-3 focus-within:ring-1 focus-within:ring-[var(--cal-exercise)]"
           >
             <textarea
-              rows={3}
+              rows={2}
               value={textDescription}
               disabled={busy}
               aria-label="饮食描述"
@@ -987,83 +989,64 @@ export function FoodLogPage({
                 </div>
               </div>
 
-              <fieldset disabled={busy} className="min-w-0 space-y-3">
-                {dishes.map((dish) => {
-                  const sliderMax = Math.max(
-                    600,
-                    Math.ceil((dish.estimated_grams * 1.6) / 50) * 50,
-                  );
-
-                  return (
-                    <div key={dish.uid} className="border-b border-[var(--cal-border)] py-3">
-                      <div className="flex items-center justify-between gap-1">
-                        <div className="flex min-w-0 flex-1 items-center gap-2">
-                          <input
-                            type="text"
-                            aria-label="菜名"
-                            value={dish.name}
-                            onChange={(e) => updateDishName(dish.uid, e.target.value)}
-                            className="min-w-0 flex-1 rounded border border-transparent bg-transparent py-0.5 text-sm font-medium text-[var(--cal-ink)] hover:border-[var(--cal-border)] focus:border-[var(--cal-ink-secondary)] focus:bg-[var(--cal-surface)]"
-                          />
-                          {dish.confidence && (
-                            <span className="shrink-0 rounded-full bg-[var(--cal-surface-muted)] px-2 py-1 text-xs text-[var(--cal-ink-secondary)]">
-                              {dish.confidence.toLowerCase() === "high"
-                                ? "估算较准"
-                                : dish.confidence.toLowerCase() === "low"
-                                  ? "估值偏粗"
-                                  : "估值中等"}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex">
-                          <button
-                            type="button"
-                            className="icon-button"
-                            disabled={dish.savedToPersonal}
-                            aria-label={dish.savedToPersonal ? "已存为常吃" : "存为常吃"}
-                            onClick={() => void handleSaveDishAsPersonalFood(dish)}
-                          >
-                            {dish.savedToPersonal ? (
-                              <Check size={18} />
-                            ) : (
-                              <BookmarkPlus size={18} />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            aria-label="移除菜品"
-                            onClick={() => removeDish(dish.uid)}
-                          >
-                            <Trash2 size={17} />
-                          </button>
-                        </div>
-                      </div>
-
-                      {dish.notes && (
-                        <p className="mt-1 px-1.5 text-xs text-[var(--cal-ink-muted)]">
-                          {dish.notes}（{formatKcal(dish.kcal_per_100g)} kcal/100g）
-                        </p>
-                      )}
-
-                      {/* Grams */}
-                      <div className="mt-2.5 flex items-center gap-3 px-1.5">
+              <fieldset disabled={busy} className="min-w-0 divide-y divide-[var(--cal-border)]">
+                {dishes.map((dish) => (
+                  <div key={dish.uid} className="py-3 first:pt-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
                         <input
-                          type="range"
-                          aria-label="克重"
-                          min={0}
-                          max={sliderMax}
-                          step={5}
-                          value={Math.min(sliderMax, dish.estimated_grams)}
-                          onChange={(e) =>
-                            updateDishGrams(dish.uid, Number.parseFloat(e.target.value))
-                          }
-                          className="cal-slider flex-1"
+                          type="text"
+                          aria-label="菜名"
+                          value={dish.name}
+                          onChange={(e) => updateDishName(dish.uid, e.target.value)}
+                          className="min-w-0 flex-1 rounded border border-transparent bg-transparent py-0.5 text-sm font-medium text-[var(--cal-ink)] hover:border-[var(--cal-border)] focus:border-[var(--cal-ink-secondary)] focus:bg-[var(--cal-surface)]"
                         />
+                        {dish.confidence && (
+                          <span className="shrink-0 rounded-full bg-[var(--cal-surface-muted)] px-2 py-0.5 text-[11px] text-[var(--cal-ink-secondary)]">
+                            {dish.confidence.toLowerCase() === "high"
+                              ? "估算较准"
+                              : dish.confidence.toLowerCase() === "low"
+                                ? "估值偏粗"
+                                : "估值中等"}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center">
+                        <button
+                          type="button"
+                          className="icon-button"
+                          disabled={dish.savedToPersonal}
+                          aria-label={dish.savedToPersonal ? "已存为常吃" : "存为常吃"}
+                          onClick={() => void handleSaveDishAsPersonalFood(dish)}
+                        >
+                          {dish.savedToPersonal ? (
+                            <Check size={17} />
+                          ) : (
+                            <BookmarkPlus size={17} />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label="移除菜品"
+                          onClick={() => removeDish(dish.uid)}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </div>
 
-                        <div className="flex items-center gap-1">
+                    <div className="mt-2 flex items-center justify-between gap-3">
+                      <div className="text-xs tabular-nums text-[var(--cal-ink-secondary)]">
+                        蛋白 {formatGrams(dish.nutrition.protein_g)}g · 碳水{" "}
+                        {formatGrams(dish.nutrition.carbs_g)}g · 脂肪{" "}
+                        {formatGrams(dish.nutrition.fat_g)}g
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2 tabular-nums">
+                        <label className="flex items-center gap-1 text-xs text-[var(--cal-ink-muted)]">
                           <input
                             type="number"
+                            inputMode="decimal"
                             min={0}
                             max={3000}
                             step={5}
@@ -1072,103 +1055,89 @@ export function FoodLogPage({
                             onChange={(e) =>
                               updateDishGrams(dish.uid, Number.parseFloat(e.target.value))
                             }
-                            className="w-20 rounded-lg bg-[var(--cal-surface-muted)] px-2 py-1 text-right text-xs font-medium tabular-nums text-[var(--cal-ink)]"
+                            className="w-16 rounded-lg bg-[var(--cal-surface-muted)] px-2 py-1 text-right text-xs font-medium text-[var(--cal-ink)]"
                           />
-                          <span className="text-xs text-[var(--cal-ink-muted)]">g</span>
-                        </div>
-                      </div>
-
-                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--cal-ink-secondary)]">
-                        <span>
-                          蛋白 {formatGrams(dish.nutrition.protein_g)}g · 碳水{" "}
-                          {formatGrams(dish.nutrition.carbs_g)}g · 脂肪{" "}
-                          {formatGrams(dish.nutrition.fat_g)}g
-                        </span>
-                        <strong>{formatKcal(dish.nutrition.kcal)} kcal</strong>
+                          <span>g</span>
+                        </label>
+                        <strong className="w-16 text-right text-xs text-[var(--cal-ink)]">
+                          {formatKcal(dish.nutrition.kcal)} kcal
+                        </strong>
                       </div>
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </fieldset>
 
-              {/* One-sentence AI Refinement */}
+              {/* Compact Inline AI Refinement */}
               <form
                 onSubmit={(e) => void handleRefineDishes(e)}
-                className="mt-4 flex gap-2 rounded-xl bg-[var(--cal-surface-muted)] p-1.5"
+                className="mt-3 flex items-center gap-2 rounded-xl bg-[var(--cal-surface-muted)] px-2.5 py-1"
               >
                 <input
                   type="text"
                   value={refinementNote}
                   onChange={(e) => setRefinementNote(e.target.value)}
-                  placeholder="补充说明，如鸡腿去皮"
-                  className="min-w-0 flex-1 bg-transparent px-2 py-1 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)]"
+                  placeholder="需要修正？如：米饭只吃一半、鸡腿去皮"
+                  className="min-w-0 flex-1 bg-transparent py-1 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)]"
                 />
                 <button
                   type="submit"
                   disabled={busy || !refinementNote.trim()}
-                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--cal-surface-muted)] px-3 py-1.5 text-sm font-medium text-[var(--cal-ink)] hover:bg-[var(--cal-surface-muted)] disabled:opacity-45"
+                  className="inline-flex shrink-0 items-center gap-1 px-1.5 py-1 text-xs font-medium text-[var(--cal-ink)] disabled:opacity-40"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${refining ? "animate-spin" : ""}`} />
                   <span>{refining ? "重估中…" : "重估"}</span>
                 </button>
               </form>
 
-              <div className="mt-3">
-                <input
-                  type="text"
-                  value={mealNote}
-                  onChange={(e) => setMealNote(e.target.value)}
-                  placeholder="本餐备注（可选）"
-                  className="w-full rounded-xl bg-[var(--cal-surface-muted)] px-3 py-2 text-xs text-[var(--cal-ink)] placeholder:text-[var(--cal-ink-muted)]"
-                />
-              </div>
-
               {/* Save as Template Inline Drawer */}
               {showSaveAsTemplate && (
                 <form
                   onSubmit={(e) => void handleSaveAiAsTemplate(e)}
-                  className="mt-3 flex flex-wrap items-center gap-2"
+                  className="mt-3 flex items-center gap-2"
                 >
                   <input
                     type="text"
                     value={saveTemplateName}
                     onChange={(e) => setSaveTemplateName(e.target.value)}
                     placeholder="套餐名称"
-                    className="min-w-0 flex-1 rounded-lg bg-[var(--cal-surface-muted)] px-2.5 py-1.5 text-xs text-[var(--cal-ink)]"
+                    className="min-w-0 flex-1 rounded-lg bg-[var(--cal-surface-muted)] px-3 py-2 text-xs text-[var(--cal-ink)]"
                   />
                   <button
                     type="submit"
                     disabled={busy || savingTemplateFromAi}
-                    className="rounded-md bg-[var(--cal-ink)] px-3 py-1.5 text-sm font-medium text-[var(--cal-surface)]"
+                    className="rounded-lg bg-[var(--cal-ink)] px-3 py-2 text-xs font-medium text-[var(--cal-surface)]"
                   >
-                    {savingTemplateFromAi ? "保存中…" : "保存套餐"}
+                    {savingTemplateFromAi ? "保存中…" : "保存"}
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowSaveAsTemplate(false)}
-                    className="rounded-lg bg-[var(--cal-surface-muted)] px-2.5 py-1.5 text-xs text-[var(--cal-ink-secondary)]"
+                    className="px-2 py-2 text-xs text-[var(--cal-ink-secondary)]"
                   >
                     取消
                   </button>
                 </form>
               )}
 
-              {/* Primary Action Bar */}
-              <div className="mt-4 flex flex-wrap items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setShowSaveAsTemplate((v) => !v)}
-                  className="rounded-full bg-[var(--cal-surface-muted)] px-3.5 py-2.5 text-sm font-medium text-[var(--cal-ink)] hover:bg-[var(--cal-surface-muted)]"
-                >
-                  存为套餐
-                </button>
+              {/* Primary Action Hierarchy */}
+              <div className="mt-4 space-y-1">
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => void handleConfirmAiMeal()}
-                  className="rounded-full bg-[var(--cal-ink)] px-5 py-2.5 text-sm font-medium text-[var(--cal-surface)] hover:opacity-90 disabled:opacity-50"
+                  className="flex min-h-11 w-full items-center justify-center rounded-full bg-[var(--cal-ink)] px-5 text-sm font-medium text-[var(--cal-surface)] transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
-                  {submittingMeal ? "记录中…" : `记入${MEAL_TYPE_LABELS[mealType]}`}
+                  {submittingMeal
+                    ? "记录中…"
+                    : `记入${MEAL_TYPE_LABELS[mealType]} · ${formatKcal(aiTotalNutrition.kcal)} kcal`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSaveAsTemplate((v) => !v)}
+                  className="flex min-h-10 w-full items-center justify-center text-xs font-medium text-[var(--cal-ink-secondary)] hover:text-[var(--cal-ink)]"
+                >
+                  {showSaveAsTemplate ? "收起存为套餐" : "存为常用套餐"}
                 </button>
               </div>
             </section>
@@ -1198,22 +1167,13 @@ export function FoodLogPage({
 
             {showNewTemplateForm && (
               <form onSubmit={handleCreateTemplateSubmit} className="surface space-y-3 p-4">
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    value={newTplName}
-                    onChange={(e) => setNewTplName(e.target.value)}
-                    placeholder="套餐名称"
-                    className="rounded-lg bg-[var(--cal-surface-muted)] px-3 py-2 text-sm text-[var(--cal-ink)]"
-                  />
-                  <input
-                    type="text"
-                    value={newTplNote}
-                    onChange={(e) => setNewTplNote(e.target.value)}
-                    placeholder="备注（可选）"
-                    className="rounded-lg bg-[var(--cal-surface-muted)] px-3 py-2 text-sm text-[var(--cal-ink)]"
-                  />
-                </div>
+                <input
+                  type="text"
+                  value={newTplName}
+                  onChange={(e) => setNewTplName(e.target.value)}
+                  placeholder="套餐名称"
+                  className="w-full rounded-lg bg-[var(--cal-surface-muted)] px-3 py-2 text-sm text-[var(--cal-ink)]"
+                />
 
                 {personalFoods.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1416,51 +1376,41 @@ export function FoodLogPage({
                         </span>
                       </div>
 
-                      <div className="mt-2.5 flex items-center gap-3">
-                        <input
-                          type="range"
-                          aria-label="克重"
-                          min={5}
-                          max={Math.max(600, selectedLibItem.defaultGrams * 3)}
-                          step={5}
-                          value={selectedLibGrams}
-                          onChange={(e) =>
-                            setSelectedLibGrams(Number.parseFloat(e.target.value) || 0)
-                          }
-                          className="cal-slider flex-1"
-                        />
-                        <input
-                          type="number"
-                          min={1}
-                          max={3000}
-                          step={5}
-                          aria-label="克重 (g)"
-                          value={selectedLibGrams}
-                          onChange={(e) =>
-                            setSelectedLibGrams(Number.parseFloat(e.target.value) || 0)
-                          }
-                          className="w-20 rounded-lg bg-[var(--cal-surface-muted)] px-2 py-1 text-right text-xs font-medium tabular-nums"
-                        />
-                        <span className="text-xs text-[var(--cal-ink-muted)]">g</span>
-                      </div>
-
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-                        {[50, 100, selectedLibItem.defaultGrams, 200, 300]
-                          .filter((v, idx, arr) => arr.indexOf(v) === idx)
-                          .map((presetG) => (
-                            <button
-                              key={presetG}
-                              type="button"
-                              onClick={() => setSelectedLibGrams(presetG)}
-                              className={`rounded border px-2 py-0.5 tabular-nums ${
-                                selectedLibGrams === presetG
-                                  ? "border-[var(--cal-ink)] bg-[var(--cal-ink)] text-[var(--cal-surface)]"
-                                  : "border-[var(--cal-border)] bg-[var(--cal-surface)] text-[var(--cal-ink-secondary)]"
-                              }`}
-                            >
-                              {presetG}g
-                            </button>
-                          ))}
+                      <div className="mt-2.5 flex items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          {[50, 100, selectedLibItem.defaultGrams, 200, 300]
+                            .filter((v, idx, arr) => arr.indexOf(v) === idx)
+                            .map((presetG) => (
+                              <button
+                                key={presetG}
+                                type="button"
+                                onClick={() => setSelectedLibGrams(presetG)}
+                                className={`rounded-full px-2.5 py-1 tabular-nums ${
+                                  selectedLibGrams === presetG
+                                    ? "bg-[var(--cal-ink)] text-[var(--cal-surface)]"
+                                    : "bg-[var(--cal-surface-muted)] text-[var(--cal-ink-secondary)]"
+                                }`}
+                              >
+                                {presetG}g
+                              </button>
+                            ))}
+                        </div>
+                        <label className="flex shrink-0 items-center gap-1 text-xs text-[var(--cal-ink-muted)]">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min={1}
+                            max={3000}
+                            step={5}
+                            aria-label="克重 (g)"
+                            value={selectedLibGrams}
+                            onChange={(e) =>
+                              setSelectedLibGrams(Number.parseFloat(e.target.value) || 0)
+                            }
+                            className="w-16 rounded-lg bg-[var(--cal-surface-muted)] px-2 py-1 text-right text-xs font-medium tabular-nums text-[var(--cal-ink)]"
+                          />
+                          <span>g</span>
+                        </label>
                       </div>
 
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--cal-border)] pt-2.5">

@@ -35,6 +35,8 @@ impl AiClient {
             return Err(AiError::NotConfigured);
         }
         let http = Client::builder()
+            .connect_timeout(Duration::from_secs(12))
+            .pool_idle_timeout(Duration::from_secs(30))
             .timeout(Duration::from_secs(config.timeout_secs))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
@@ -207,6 +209,21 @@ impl AiClient {
     }
 
     async fn request(&self, body: &Value) -> Result<Value, AiError> {
+        const RETRY_DELAYS_MS: [u64; 2] = [300, 900];
+        let mut attempt = 0;
+        loop {
+            match self.request_once(body).await {
+                Ok(value) => return Ok(value),
+                Err(err) if attempt < RETRY_DELAYS_MS.len() && is_retryable(&err) => {
+                    tokio::time::sleep(Duration::from_millis(RETRY_DELAYS_MS[attempt])).await;
+                    attempt += 1;
+                }
+                Err(err) => return Err(err),
+            }
+        }
+    }
+
+    async fn request_once(&self, body: &Value) -> Result<Value, AiError> {
         let base = self.config.base_url.trim().trim_end_matches('/');
         let key = self.config.api_key.trim();
         let response = self
@@ -243,6 +260,14 @@ impl AiClient {
                 .take(1024)
                 .collect(),
         })
+    }
+}
+
+fn is_retryable(err: &AiError) -> bool {
+    match err {
+        AiError::HttpClient(msg) => !msg.contains("builder error"),
+        AiError::UpstreamError { status, .. } => matches!(*status, 502..=504),
+        _ => false,
     }
 }
 

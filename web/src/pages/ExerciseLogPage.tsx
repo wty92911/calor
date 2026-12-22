@@ -171,7 +171,7 @@ export function ExerciseLogPage({
         className="surface p-3 focus-within:ring-1 focus-within:ring-[var(--cal-exercise)]"
       >
         <textarea
-          rows={3}
+          rows={2}
           value={description}
           disabled={estimating || saving || !aiConfigured}
           aria-label="运动描述"

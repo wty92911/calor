@@ -10,7 +10,7 @@
    - Prompt 面向中国日常饮食与食堂场景（理解食堂小碗菜、中餐炒菜用油、常见碗盘参照物），要求拆出每道菜的 `name`、`estimated_grams`、`kcal_per_100g`、`protein_per_100g`、`carbs_per_100g`、`fat_per_100g`、`confidence`、`notes`；最终每道菜总热量由 `cal-core` 公式确定性计算。
    - 支持**提示词微调（Refine）**：将上一轮 `prior_dishes` 与用户的一句中文修正（如“米饭只吃了半碗，青菜偏油”）传入，输出更新后的结构化菜品列表。
    - 支持注入用户最近常吃/历史纠偏菜品名称作为轻量上下文提示，提升固定食堂菜的识别一致性。
-3. **显式降级错误模型**：`AiError` 必须区分 `NotConfigured`、`InvalidApiKey`（401）、`QuotaExceeded`（402/insufficient_quota）、`RateLimited`（429）、`Timeout`、`UpstreamError`、`InvalidOutput`，并附带简短中文可读提示，便于前端立即引导切回本地食物库或常吃套餐。
+3. **显式降级与瞬态重试**：`AiError` 必须区分 `NotConfigured`、`InvalidApiKey`（401）、`QuotaExceeded`（402/insufficient_quota）、`RateLimited`（429）、`Timeout`、`UpstreamError`、`InvalidOutput`、`HttpClient`，并记录底层错误链；对瞬态网络传输抖动与上游 `502/503/504` 自动退避重试最多 2 次（300ms / 900ms），其余错误不重试并附带简短中文可读提示。
 
 ## 2. 验收判据
 

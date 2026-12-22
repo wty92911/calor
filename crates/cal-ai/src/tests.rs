@@ -391,3 +391,38 @@ async fn invalid_url_is_a_network_error() {
         .unwrap_err();
     assert_eq!(err.error_code(), "ai_network_error");
 }
+
+#[tokio::test]
+async fn retries_transient_503_and_succeeds() {
+    let mock = Mock::start(vec![
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"error": {"message": "temporary upstream hiccup"}}),
+        ),
+        completion(json!({
+            "dishes": [{
+                "name": "清炒时蔬",
+                "estimated_grams": 150,
+                "kcal_per_100g": 65,
+                "protein_per_100g": 2,
+                "carbs_per_100g": 4,
+                "fat_per_100g": 4.6,
+                "confidence": "high",
+                "notes": null
+            }],
+            "overall_note": "清爽晚餐"
+        })),
+    ])
+    .await;
+
+    let result = mock
+        .client()
+        .analyze_food_text("清炒时蔬", &[])
+        .await
+        .unwrap();
+    assert_eq!(result.dishes.len(), 1);
+    assert_eq!(result.dishes[0].name, "清炒时蔬");
+    mock.body();
+    mock.body();
+    mock.assert_done();
+}

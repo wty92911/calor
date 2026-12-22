@@ -47,7 +47,14 @@ impl From<reqwest::Error> for AiError {
         if err.is_timeout() {
             Self::Timeout
         } else {
-            Self::HttpClient(err.without_url().to_string())
+            let err = err.without_url();
+            let mut chain = vec![err.to_string()];
+            let mut current = std::error::Error::source(&err);
+            while let Some(cause) = current {
+                chain.push(cause.to_string());
+                current = cause.source();
+            }
+            Self::HttpClient(chain.join(": "))
         }
     }
 }
